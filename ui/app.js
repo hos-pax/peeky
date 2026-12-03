@@ -184,9 +184,11 @@ function render() {
     views[cur].classList.remove('on');
     views[v].classList.add('on');
     cur = v;
+    document.body.classList.toggle('bat-idle', st.skin === 'batman' && cur === 'idle' && !st.tucked);
     if (v === 'tools' && was === 'idle' && st.hover && !st.pillDrag) sfx.tick();
     if (typeof glPoke === 'function') glPoke(540);
   }
+  document.body.classList.toggle('bat-idle', st.skin === 'batman' && cur === 'idle' && !st.tucked);
   const w = clamp(Math.ceil(views[cur].offsetWidth), 70, 680);
   if (island.dataset.w !== String(w) || st.tucked === false && island.dataset.w === 'tuck') {
     island.dataset.w = w;
@@ -1277,19 +1279,9 @@ island.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 function updateAgentChip() {
-  const ip = $('#i-pulse'), ac = $('#t-agent');
+  const ac = $('#t-agent');
   const a = st.agent || { state: 'idle' };
   const heavy = (st.telem.jobs || []).find((j) => j.hot);
-  if (ip) {
-    ip.className = a.state === 'working' ? 'working' : a.state === 'waiting_bg' ? 'waiting_bg' : a.state === 'ready' ? 'ready' : '';
-    ip.title = a.state === 'working'
-      ? `Antigravity: در حال فکر/کدنویسی (استپ ${a.step || '?'})`
-      : a.state === 'waiting_bg'
-        ? `Antigravity: ${a.pendingBg || 1} تسک پس‌زمینه در حال اجرا`
-        : a.state === 'ready'
-          ? 'Antigravity: پاسخ آماده است'
-          : 'Antigravity idle';
-  }
   if (ac) {
     if (a.state === 'working') {
       ac.className = 'agent-chip on working';
@@ -1616,37 +1608,34 @@ const PAINT = {
     }
     drawStars(g, t, dt, x0, x1, W, A * 0.55, 3);
   },
-  // BvS Armored Mech-Batsuit: brushed gunmetal titanium armor surface + arc visor seam reflections
+  // BvS Armored Mech-Batsuit (wide views): dark forged gunmetal titanium steel + subtle machined seams
   batman(g, t, dt, x0, x1, W, A) {
     const gr = g.createLinearGradient(x0, 0, x0 + W, SKY_H);
-    gr.addColorStop(0, '#070a0f');
-    gr.addColorStop(0.28, '#17202e');
-    gr.addColorStop(0.5, '#1e293b');
-    gr.addColorStop(0.72, '#111827');
-    gr.addColorStop(1, '#06090e');
+    gr.addColorStop(0, '#040609');
+    gr.addColorStop(0.28, '#0c1018');
+    gr.addColorStop(0.5, '#131924');
+    gr.addColorStop(0.72, '#0a0e15');
+    gr.addColorStop(1, '#040507');
     g.globalAlpha = A;
     g.fillStyle = gr;
     g.fillRect(x0, 0, W, SKY_H);
 
-    // Subtle brushed titanium hairline grain
-    g.fillStyle = 'rgba(226, 232, 240, 0.045)';
+    g.fillStyle = 'rgba(203, 213, 225, 0.032)';
     for (let y = 3; y < SKY_H; y += 4) g.fillRect(x0, y, W, 1);
 
-    // Chiseled armor bevel seams left & right
-    g.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+    g.strokeStyle = 'rgba(148, 163, 184, 0.18)';
     g.lineWidth = 1;
     g.beginPath();
-    g.moveTo(x0 + 18, 0); g.lineTo(x0 + 30, SKY_H);
-    g.moveTo(x0 + W - 18, 0); g.lineTo(x0 + W - 30, SKY_H);
+    g.moveTo(x0 + 16, 0); g.lineTo(x0 + 28, SKY_H);
+    g.moveTo(x0 + W - 16, 0); g.lineTo(x0 + W - 28, SKY_H);
     g.stroke();
 
-    // Sweeping specular armor sheen + ice-cyan LED pulse on music beats
     const sweepX = x0 + ((Math.sin(t * 0.00055) * 0.5 + 0.5) * W);
-    const sheen = g.createRadialGradient(sweepX, 8, 2, sweepX, 16, Math.max(48, W * 0.28));
-    const glowAmt = 0.08 + bass * 0.24 + energy * 0.14;
-    sheen.addColorStop(0, `rgba(186, 230, 253, ${clamp(glowAmt, 0.08, 0.42).toFixed(3)})`);
-    sheen.addColorStop(0.5, `rgba(148, 163, 184, ${(glowAmt * 0.45).toFixed(3)})`);
-    sheen.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    const sheen = g.createRadialGradient(sweepX, 10, 2, sweepX, 16, Math.max(46, W * 0.25));
+    const glowAmt = 0.05 + bass * 0.18 + energy * 0.1;
+    sheen.addColorStop(0, `rgba(147, 197, 253, ${clamp(glowAmt, 0.05, 0.28).toFixed(3)})`);
+    sheen.addColorStop(0.5, `rgba(100, 116, 139, ${(glowAmt * 0.4).toFixed(3)})`);
+    sheen.addColorStop(1, 'rgba(10, 14, 21, 0)');
     g.fillStyle = sheen;
     g.fillRect(x0, 0, W, SKY_H);
   },
@@ -1904,62 +1893,184 @@ function drawBatman(t, dt, on, live) {
   f.clearRect(0, 0, fx.width, fx.height);
   const rect = island.getBoundingClientRect();
   if (rect.width < 44 || rect.bottom < 2) return;
-  const lx = rect.left, rx = rect.right, topY = rect.top;
-  const glowPulse = 0.25 + (live ? energy * 0.55 + bass * 0.25 : 0.12 * Math.sin(t * 0.002));
-  const drawHorn = (side) => {
-    const bxOuter = side < 0 ? lx + clamp(rect.width * 0.06, 5, 11) : rx - clamp(rect.width * 0.06, 5, 11);
-    const bxInner = bxOuter + side * 14;
-    const tipX = bxOuter - side * 5.2;
-    const tipY = Math.max(1.2, topY - 11.8);
-    const crestX = bxOuter + side * 3.8;
-    const crestY = Math.max(2.5, topY - 3.6);
-    const baseY = topY + 9;
-    const grad = f.createLinearGradient(tipX, tipY, bxInner, baseY);
-    grad.addColorStop(0, '#475569');
-    grad.addColorStop(0.35, '#1e293b');
-    grad.addColorStop(0.75, '#0f172a');
-    grad.addColorStop(1, '#05070b');
-    f.save();
+
+  const lx = rect.left, rx = rect.right, topY = rect.top, botY = rect.bottom;
+  const cx = (lx + rx) / 2, halfW = Math.max(46, rect.width * 0.5);
+  const earTipY = Math.max(1.2, topY - 13.5);
+  const glowPulse = 0.22 + (live ? energy * 0.5 + bass * 0.25 : 0.08 * Math.sin(t * 0.002));
+  const isIdleMask = (cur === 'idle');
+
+  f.save();
+  if (isIdleMask) {
+    // 1-piece seamless BvS Armored Batman Helmet Mask: straight vertical outer Bat-ears + angular cheekbones + chiseled chin
+    const eTopOff = halfW - 3.5;     // nearly vertical outer temple -> sharp ear tip
+    const eOuterX = halfW - 1.5;     // straight temple alignment (NOT flared out like horns!)
+    const eValX = halfW * 0.56;      // sharp inner ear valley meeting armored forehead brow
+    const jawX = halfW - 6;
+    const chinX = 14;
+    const chinY = botY + 2;
+
+    const helmetGrad = f.createLinearGradient(cx, earTipY, cx, chinY);
+    helmetGrad.addColorStop(0, '#28313e');
+    helmetGrad.addColorStop(0.24, '#131820');
+    helmetGrad.addColorStop(0.55, '#090c11');
+    helmetGrad.addColorStop(1, '#040507');
+
     f.beginPath();
-    f.moveTo(bxOuter - side * 1.5, baseY);
-    f.quadraticCurveTo(bxOuter - side * 2.5, topY - 3, tipX, tipY);
-    f.lineTo(crestX, crestY);
-    f.lineTo(bxInner, baseY);
+    f.moveTo(cx - eTopOff, earTipY);
+    f.lineTo(cx - eValX, topY - 1.5);
+    f.quadraticCurveTo(cx, topY - 4.2, cx + eValX, topY - 1.5);
+    f.lineTo(cx + eTopOff, earTipY);
+    f.lineTo(cx + eOuterX, topY + 2);
+    f.lineTo(cx + halfW, topY + 18);
+    f.lineTo(cx + jawX, topY + 30);
+    f.lineTo(cx + chinX, chinY);
+    f.lineTo(cx - chinX, chinY);
+    f.lineTo(cx - jawX, topY + 30);
+    f.lineTo(cx - halfW, topY + 18);
+    f.lineTo(cx - eOuterX, topY + 2);
     f.closePath();
-    f.fillStyle = grad;
+    f.fillStyle = helmetGrad;
     f.fill();
 
-    // Inner chiseled shadow plane
-    f.beginPath();
-    f.moveTo(tipX, tipY);
-    f.lineTo(crestX, crestY);
-    f.lineTo(bxInner - side * 1.5, baseY);
-    f.lineTo(bxOuter + side * 4.5, baseY);
-    f.closePath();
-    f.fillStyle = 'rgba(5, 8, 14, 0.72)';
-    f.fill();
+    // Inner ear shadow bevel planes for crisp 3D cowl depth
+    [-1, 1].forEach((side) => {
+      f.beginPath();
+      f.moveTo(cx + side * eTopOff, earTipY);
+      f.lineTo(cx + side * eValX, topY - 1.5);
+      f.lineTo(cx + side * (eValX - 2), topY + 8);
+      f.lineTo(cx + side * (eTopOff - 2), topY + 5);
+      f.closePath();
+      f.fillStyle = 'rgba(2, 4, 7, 0.72)';
+      f.fill();
+    });
 
-    // Specular brushed titanium outer edge highlight
+    // Subtle brushed side-temple & jaw armor weld planes
+    [-1, 1].forEach((side) => {
+      f.beginPath();
+      f.moveTo(cx + side * (halfW - 1), topY + 16);
+      f.lineTo(cx + side * (halfW * 0.52), topY + 22);
+      f.lineTo(cx + side * (chinX + 2), chinY - 1);
+      f.lineTo(cx + side * jawX, topY + 30);
+      f.closePath();
+      f.fillStyle = 'rgba(30, 41, 59, 0.36)';
+      f.fill();
+    });
+
+    // Center helmet brow ridge highlight & subtle cheek light reflection from BvS glowing visor eyes
+    const faceR = face ? face.getBoundingClientRect() : null;
+    const fcx = faceR && faceR.width > 10 ? (faceR.left + faceR.right) / 2 : cx;
+    const fcy = faceR && faceR.height > 4 ? (faceR.top + faceR.bottom) / 2 : topY + 19;
+
+    // Deep pitch-black eye socket recesses + heavy frowning V-brow armor overhang
+    [-1, 1].forEach((side) => {
+      const ex = fcx + side * 13.5;
+      const sockG = f.createRadialGradient(ex, fcy, 1, ex, fcy + 1, 13);
+      sockG.addColorStop(0, 'rgba(1, 2, 4, 0.96)');
+      sockG.addColorStop(0.65, 'rgba(2, 4, 7, 0.85)');
+      sockG.addColorStop(1, 'rgba(4, 6, 10, 0)');
+      f.fillStyle = sockG;
+      f.fillRect(ex - 13, fcy - 8, 26, 16);
+
+      // Ice-cyan subsurface bounce light hitting upper steel cheekbone beneath visor eye
+      const cheekG = f.createRadialGradient(ex, fcy + 5.5, 0.5, ex, fcy + 5.5, 11);
+      cheekG.addColorStop(0, `rgba(147, 197, 253, ${(0.22 + glowPulse * 0.32).toFixed(3)})`);
+      cheekG.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      f.fillStyle = cheekG;
+      f.fillRect(ex - 11, fcy - 1, 22, 13);
+    });
+
+    // Chiseled vertical armored Nasal Bridge between the two eyes
+    const nw = 4.2;
+    const nGrad = f.createLinearGradient(fcx - nw, fcy - 6, fcx + nw, fcy + 9);
+    nGrad.addColorStop(0, '#070a0f');
+    nGrad.addColorStop(0.5, '#253041');
+    nGrad.addColorStop(1, '#05070b');
     f.beginPath();
-    f.moveTo(bxOuter - side * 1.5, topY + 5);
-    f.quadraticCurveTo(bxOuter - side * 2.4, topY - 3, tipX, tipY);
-    f.lineTo(crestX, crestY);
-    f.strokeStyle = 'rgba(226, 232, 240, 0.72)';
-    f.lineWidth = 1.15;
+    f.moveTo(fcx - nw, fcy - 6.5);
+    f.lineTo(fcx + nw, fcy - 6.5);
+    f.lineTo(fcx + 2.8, fcy + 8.5);
+    f.lineTo(fcx, fcy + 10.5);
+    f.lineTo(fcx - 2.8, fcy + 8.5);
+    f.closePath();
+    f.fillStyle = nGrad;
+    f.fill();
+    f.strokeStyle = 'rgba(203, 213, 225, 0.34)';
+    f.lineWidth = 0.85;
+    f.beginPath();
+    f.moveTo(fcx, fcy - 5); f.lineTo(fcx, fcy + 9);
+    f.stroke();
+
+    // Heavy angry scowling V-brow armor plates descending from outer brow to nasal bridge
+    f.strokeStyle = 'rgba(203, 213, 225, 0.48)';
+    f.lineWidth = 1.25;
     f.lineJoin = 'round';
+    f.beginPath();
+    f.moveTo(fcx - 25, topY + 9.5);
+    f.lineTo(fcx - 5.2, fcy - 4.8);
+    f.lineTo(fcx, fcy - 3.6);
+    f.lineTo(fcx + 5.2, fcy - 4.8);
+    f.lineTo(fcx + 25, topY + 9.5);
     f.stroke();
 
-    // Ice-cyan visor reflection along inner bevel
+    // Lower jaw & chin armor plate bevel + mouth-slot shadow crease
+    f.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+    f.lineWidth = 0.9;
     f.beginPath();
-    f.moveTo(crestX, crestY);
-    f.lineTo(bxInner - side * 2, topY + 2);
-    f.strokeStyle = `rgba(147, 197, 253, ${clamp(glowPulse * 0.55, 0.14, 0.68).toFixed(3)})`;
-    f.lineWidth = 1.0;
+    f.moveTo(fcx - 10, chinY - 7.5);
+    f.lineTo(fcx + 10, chinY - 7.5);
+    f.moveTo(fcx - 18, chinY - 4.5);
+    f.lineTo(fcx - 11, chinY - 1.5);
+    f.lineTo(fcx + 11, chinY - 1.5);
+    f.lineTo(fcx + 18, chinY - 4.5);
     f.stroke();
-    f.restore();
-  };
-  drawHorn(-1);
-  drawHorn(1);
+
+    // Crisp continuous brushed-titanium outer helmet rim highlight (no seam at ear roots!)
+    f.beginPath();
+    f.moveTo(cx - halfW + 1, topY + 18);
+    f.lineTo(cx - eOuterX, topY + 2);
+    f.lineTo(cx - eTopOff, earTipY);
+    f.lineTo(cx - eValX, topY - 1.5);
+    f.quadraticCurveTo(cx, topY - 4.2, cx + eValX, topY - 1.5);
+    f.lineTo(cx + eTopOff, earTipY);
+    f.lineTo(cx + eOuterX, topY + 2);
+    f.lineTo(cx + halfW - 1, topY + 18);
+    f.strokeStyle = 'rgba(226, 232, 240, 0.62)';
+    f.lineWidth = 1.15;
+    f.stroke();
+  } else {
+    // Expanded cowl mode (media / tools / notifs): vertical-outer Bat-ears fused into straight outer temples of wide steel bar
+    [-1, 1].forEach((side) => {
+      const ox = side < 0 ? lx + 1 : rx - 1;
+      const tipX = ox - side * 2.2;
+      const innerX = ox - side * 16;
+      const rootY = topY + 8;
+      const grad = f.createLinearGradient(tipX, earTipY, innerX, rootY);
+      grad.addColorStop(0, '#2a3444');
+      grad.addColorStop(0.55, '#0f141c');
+      grad.addColorStop(1, '#06080c');
+      f.beginPath();
+      f.moveTo(ox, rootY);
+      f.lineTo(ox - side * 0.5, topY + 1);
+      f.lineTo(tipX, earTipY);
+      f.lineTo(innerX, topY + 1);
+      f.lineTo(innerX, rootY);
+      f.closePath();
+      f.fillStyle = grad;
+      f.fill();
+
+      f.beginPath();
+      f.moveTo(ox, topY + 4);
+      f.lineTo(ox - side * 0.5, topY + 1);
+      f.lineTo(tipX, earTipY);
+      f.lineTo(innerX, topY + 1);
+      f.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+      f.lineWidth = 1.1;
+      f.lineJoin = 'round';
+      f.stroke();
+    });
+  }
+  f.restore();
 }
 function drawAura(t, dt, live) {
   const want = !st.tucked && skyA > 0.5 && ['venom', 'cloud', 'water', 'lava', 'ice'].includes(lookNow) ? lookNow : null;
@@ -4025,6 +4136,7 @@ const applySettings = (s) => {
   st.skin = ['liquid', 'batman', 'nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon'].includes(s.skin) ? s.skin : 'black';
   document.body.classList.toggle('skin-neon', st.skin === 'neon');
   document.body.classList.toggle('skin-batman', st.skin === 'batman');
+  document.body.classList.toggle('bat-idle', st.skin === 'batman' && cur === 'idle' && !st.tucked);
   document.body.classList.toggle('face-clock', s.face === 'clock');
   applyPal();
   st.musicTheme = THEMES[s.musicTheme] ? s.musicTheme : 'sky';

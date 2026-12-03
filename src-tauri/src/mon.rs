@@ -94,7 +94,7 @@ pub fn start() {
         let mut nvidia: Option<Option<Nvidia>> = None; // looked for the first time the monitor is opened
         loop {
             // the first reading comes quickly after the panel opens, then once a second
-            std::thread::sleep(Duration::from_millis(if !ON.load(SeqCst) { 120 } else if emitted { 1000 } else { 350 }));
+            std::thread::sleep(Duration::from_millis(if !ON.load(SeqCst) { 80 } else if emitted { 1000 } else { 220 }));
             if !ON.load(SeqCst) {
                 was_on = false;
                 emitted = false;
