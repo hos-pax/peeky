@@ -6,7 +6,7 @@ use serde_json::json;
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
 use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
-use windows::Win32::NetworkManagement::IpHelper::{GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH};
+use windows::Win32::NetworkManagement::IpHelper::{GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH};
 use windows::Win32::System::Registry::*;
 
 use crate::{settings, sys};
@@ -19,6 +19,55 @@ const VPN_WORDS: [&str; 26] = [
 
 fn online() -> bool {
     NetworkInformation::GetInternetConnectionProfile().and_then(|p| p.GetNetworkConnectivityLevel()).map(|l| l == NetworkConnectivityLevel::InternetAccess).unwrap_or(false)
+}
+/// This computer's address on the real local network: a wired or Wi-Fi adapter that is up, preferably the one
+/// with a gateway. Tunnels (VPNs) and virtual switches are skipped, so a phone on the same Wi-Fi can reach it.
+pub fn lan_ip() -> Option<std::net::Ipv4Addr> {
+    use windows::Win32::Networking::WinSock::SOCKADDR_IN;
+    unsafe {
+        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_GATEWAYS;
+        let mut size = 32 * 1024u32;
+        let mut buf: Vec<u64> = Vec::new();
+        for _ in 0..3 {
+            buf = vec![0u64; size as usize / 8 + 1];
+            let r = GetAdaptersAddresses(2, flags, None, Some(buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH), &mut size);
+            if r == ERROR_SUCCESS.0 {
+                break;
+            }
+            if r != ERROR_BUFFER_OVERFLOW.0 {
+                return None;
+            }
+        }
+        let text = |p: PWSTR| if p.is_null() { String::new() } else { p.to_string().unwrap_or_default() };
+        let mut best: Option<(u8, std::net::Ipv4Addr)> = None;
+        let mut a = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
+        while !a.is_null() {
+            let ad = &*a;
+            a = ad.Next;
+            if ad.OperStatus.0 != 1 || !(ad.IfType == 6 || ad.IfType == 71) {
+                continue; // down, or neither Ethernet nor Wi-Fi
+            }
+            let both = format!("{} {}", text(ad.FriendlyName), text(ad.Description)).to_lowercase();
+            if ["vethernet", "hyper-v", "virtual", "bluetooth", "tailscale", "loopback"].iter().any(|w| both.contains(w)) || VPN_WORDS.iter().any(|w| both.contains(w)) {
+                continue;
+            }
+            let score = if ad.FirstGatewayAddress.is_null() { 1 } else { 0 };
+            let mut u = ad.FirstUnicastAddress;
+            while !u.is_null() {
+                let ua = &*u;
+                u = ua.Next;
+                let sa = ua.Address.lpSockaddr;
+                if sa.is_null() || (*sa).sa_family.0 != 2 {
+                    continue;
+                }
+                let ip = std::net::Ipv4Addr::from((*(sa as *const SOCKADDR_IN)).sin_addr.S_un.S_addr.to_ne_bytes());
+                if ip.is_private() && best.is_none_or(|b| score < b.0) {
+                    best = Some((score, ip));
+                }
+            }
+        }
+        best.map(|b| b.1)
+    }
 }
 /// The name of a network adapter that is up and looks like a VPN tunnel ("" when there is none).
 unsafe fn vpn() -> String {

@@ -10,7 +10,7 @@ use windows::Win32::System::Registry::*;
 use crate::sys;
 
 static SETTINGS: Mutex<Option<Map<String, Value>>> = Mutex::new(None);
-const THEMES: [&str; 11] = ["black", "liquid", "nebula", "crystal", "ember", "reactor", "venom", "cloud", "water", "lava", "ice"];
+const THEMES: [&str; 14] = ["black", "liquid", "nebula", "crystal", "ember", "reactor", "venom", "aurora", "neon", "batman", "cloud", "water", "lava", "ice"];
 const BOOLS: [&str; 25] = [
     "autoUpdate", "musicReact", "netAlerts", "sensorDot", "smartCopy", "autoHide", "hideVideo",
     "copyPreview", "clipHistory", "deviceAlerts", "downloadAlerts", "shelf", "visuals",
@@ -27,7 +27,7 @@ fn defaults() -> Map<String, Value> {
         "notifSeconds": 4,          // how long a notification stays on the pill
         "face": "eyes",             // what the resting pill shows: "eyes" or "clock"
         "noteHotkey": true,         // Ctrl+Alt+N opens the quick note from anywhere
-        "vaultLength": 18, "vaultSymbols": true, "lastUser": "",
+        "vaultLength": 18, "vaultSymbols": true, "lastUser": "", "beamDir": "",
         "skin": "black",            // the resting pill: plain black or one of the animated skins
         "musicTheme": "sky",        // what plays behind the track: "sky" (colours of the cover) or a skin
         "netAlerts": true, "sensorDot": true, "smartCopy": true, "musicReact": true, "autoUpdate": true,
@@ -122,6 +122,11 @@ pub fn apply(key: &str, value: &Value) {
         "dndHint" | "toured" => put(key, true.into()),
         "monitorName" => {
             if let Some(v) = value.as_str().filter(|v| v.len() <= 128) {
+                put(key, v.into());
+            }
+        }
+        "beamDir" => {
+            if let Some(v) = value.as_str().filter(|v| std::path::Path::new(v).is_dir()) {
                 put(key, v.into());
             }
         }

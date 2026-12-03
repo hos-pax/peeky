@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Peeky</title>
+<style>
+:root { --c1: #33199a; --c2: #4c2cbf; --c3: #7a55f0; --card: #101014; --line: rgba(255,255,255,.09); --dim: rgba(255,255,255,.55); --spring: cubic-bezier(.3,1.35,.45,1); }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { background: #000; color: #fff; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 100%; }
+body { padding: calc(14px + env(safe-area-inset-top)) 16px calc(90px + env(safe-area-inset-bottom)); max-width: 540px; margin: 0 auto; }
+button, label { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* the pill on top: the same one that sits on the computer */
+.top { position: sticky; top: calc(10px + env(safe-area-inset-top)); z-index: 5; display: flex; justify-content: center; margin-bottom: 22px; }
+.pill { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 18px 0 16px; border-radius: 23px; background: #0b0b0e; box-shadow: 0 8px 26px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.12); animation: drop .7s var(--spring) both; max-width: 100%; }
+.eyes { display: flex; gap: 6px; } .eyes i { width: 7px; height: 11px; border-radius: 50%; background: #fff; animation: blink 4.5s infinite; }
+.pill b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 4px rgba(52,211,153,.18); flex: none; }
+.off .dot { background: #ff5a6e; box-shadow: 0 0 0 4px rgba(255,90,110,.18); } .off .eyes i { height: 3px; width: 9px; border-radius: 2px; animation: none; }
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes drop { from { opacity: 0; transform: translateY(-26px) scale(.85); } }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+
+/* the two ways to send: big, thumb-sized */
+.send { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tile { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; min-height: 112px; border-radius: 26px; background: linear-gradient(150deg, var(--c2), var(--c1)); animation: rise .5s var(--spring) both; text-align: left; }
+.tile.plain { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); animation-delay: .06s; }
+.tile svg { width: 28px; height: 28px; }
+.tile b { font-size: 16px; font-weight: 600; } .tile span { font-size: 12.5px; color: rgba(255,255,255,.7); margin-top: -8px; }
+.tile input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 200px; }
+.tile:active { transform: scale(.97); }
+.tile::after { content: ""; position: absolute; right: -30px; bottom: -46px; width: 110px; height: 110px; border-radius: 44%; background: rgba(255,255,255,.1); animation: spin 9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+h2 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--dim); margin: 26px 6px 10px; }
+h2 em { font-style: normal; margin-left: auto; font-weight: 500; }
+h2 button { color: #b9a4ff; font-size: 13px; font-weight: 600; padding: 4px 2px; }
+
+/* a file: fills like a glass while it travels */
+.row { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 9px 10px 9px 12px; border-radius: 24px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); margin-bottom: 8px; animation: rise .45s var(--spring) both; }
+.row > * { position: relative; z-index: 1; }
+.kind { flex: none; width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; font-weight: 700; font-size: 11px; text-transform: uppercase; background: rgba(255,255,255,.1); }
+.kind.img { background: #1d4f8f; } .kind.vid { background: #7a2a66; } .kind.aud { background: #23705a; } .kind.doc { background: #8a5a14; } .kind.zip { background: #5a4a9a; }
+.nm { flex: 1; min-width: 0; }
+.nm b { display: block; font-weight: 500; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nm span { font-size: 12.5px; color: var(--dim); }
+.act { flex: none; height: 42px; min-width: 42px; padding: 0 16px; border-radius: 21px; background: #fff; color: #000; font-weight: 600; font-size: 14.5px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; }
+.act.round { padding: 0; width: 42px; background: rgba(255,255,255,.12); color: #fff; }
+.act svg { width: 18px; height: 18px; }
+.fill { position: absolute !important; z-index: 0 !important; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, var(--c1), var(--c3)); transition: width .3s linear; }
+.fill::after { content: ""; display: none; position: absolute; top: -25%; right: -16px; width: 32px; height: 150%; border-radius: 45%; background: var(--c3); animation: wave 1.1s ease-in-out infinite alternate; }
+@keyframes wave { from { transform: translateY(-6%) scaleX(.75) rotate(-7deg); } to { transform: translateY(6%) scaleX(1.25) rotate(7deg); } }
+.row.ok .fill { width: 100% !important; background: #0f6e56; } .row.bad .fill { width: 100% !important; background: #7a1f2b; }
+.row.go .fill::after { display: block; }
+.row.ok .nm span, .row.bad .nm span, .row.go .nm span { color: rgba(255,255,255,.85); }
+.empty { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--dim); text-align: center; padding: 22px 20px; font-size: 14px; border-radius: 24px; box-shadow: inset 0 0 0 1px var(--line); border: 0; }
+.empty svg { width: 30px; height: 30px; opacity: .6; }
+
+/* text both ways */
+.box { border-radius: 24px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); padding: 4px; }
+.box:focus-within { box-shadow: inset 0 0 0 1.5px var(--c3); }
+textarea { display: block; width: 100%; min-height: 76px; border: 0; outline: 0; padding: 12px 14px 4px; background: none; color: #fff; font: inherit; resize: none; }
+.bar { display: flex; gap: 8px; padding: 6px; }
+.bar button { height: 42px; padding: 0 16px; border-radius: 21px; background: rgba(255,255,255,.12); font-weight: 600; font-size: 14.5px; display: inline-flex; align-items: center; gap: 7px; }
+.bar button.main { margin-left: auto; background: #fff; color: #000; }
+.bar svg { width: 18px; height: 18px; }
+#pc { display: none; margin-top: 10px; padding: 14px; gap: 12px; align-items: center; }
+#pc.on { display: flex; animation: rise .4s var(--spring) both; }
+#pc p { flex: 1; min-width: 0; font-size: 14px; color: rgba(255,255,255,.88); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+#pc small { display: block; font-size: 12px; color: var(--dim); margin-bottom: 3px; }
+
+#toast { position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translate(-50%, 90px); padding: 0 20px; height: 46px; border-radius: 23px; background: #fff; color: #000; font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 8px; white-space: nowrap; transition: transform .45s var(--spring); z-index: 9; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+#toast.on { transform: translate(-50%, 0); }
+#gone { display: none; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 70px 24px; color: var(--dim); }
+#gone b { color: #fff; font-size: 19px; } #gone svg { width: 46px; height: 46px; opacity: .7; }
+.off #app { display: none; } .off #gone { display: flex; }
+</style>
+</head>
+<body>
+<div class="top"><div class="pill"><div class="eyes"><i></i><i></i></div><b id="who">Peeky</b><i class="dot"></i></div></div>
+
+<div id="app">
+  <div class="send">
+    <label class="tile"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="M4.5 17l4.5-4 3.5 3 2.5-2 4.5 4"/></svg><b>Photos and videos</b><span>from your gallery</span><input id="media" type="file" accept="image/*,video/*" multiple></label>
+    <label class="tile plain"><svg viewBox="0 0 24 24"><path d="M7 3.5h6.5L18 8v10.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zM13 3.5V8h5"/></svg><b>Any file</b><span>documents, music, apps</span><input id="any" type="file" multiple></label>
+  </div>
+
+  <div id="upwrap" style="display:none"><h2>Going to the computer <em id="upcount"></em></h2><div id="ups"></div></div>
+
+  <h2>Waiting on the computer <button id="all" style="display:none">Get all</button></h2>
+  <div id="files"><div class="empty">Looking…</div></div>
+
+  <h2>Text and links</h2>
+  <div class="box">
+    <textarea id="text" dir="auto" placeholder="Type or paste something for the computer"></textarea>
+    <div class="bar">
+      <button id="paste"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="12" height="15.5" rx="2.5"/><path d="M9.5 5V4.200a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V5"/></svg>Paste</button>
+      <button id="send" class="main">Send<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    </div>
+  </div>
+  <div id="pc" class="box"><div style="flex:1;min-width:0"><small>Copied on the computer</small><p id="pctext" dir="auto"></p></div><button class="act" id="copy">Copy</button></div>
+</div>
+
+<div id="gone">
+  <svg viewBox="0 0 24 24"><path d="M4.5 10a11 11 0 0 1 15 0M7.5 13.200a6.600 6.600 0 0 1 9 0M5 4l14 16"/><circle cx="12" cy="17" r="1.2"/></svg>
+  <b>Disconnected</b>
+  <span>Open the phone button on the computer's pill and scan the code again. Both devices need to be on the same Wi-Fi.</span>
+  <button class="act" onclick="location.reload()">Try again</button>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const ICON = {
+  down: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 11L12 15.5 16.500 11M5 19.500h14"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>',
+  redo: '<svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.200-5.100M5 5v4h4"/></svg>',
+  shelf: '<svg viewBox="0 0 24 24"><path d="M4 13l2.200-7a2 2 0 0 1 1.900-1.400h7.800A2 2 0 0 1 17.800 6L20 13v4.500a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 13h4.500l1 2.500h5l1-2.500H20"/></svg>',
+};
+const size = (n) => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n > 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' B';
+const ext = (n) => (n.includes('.') ? n.split('.').pop() : '').toLowerCase().slice(0, 4);
+const kind = (n) => { const e = ext(n); return /^(jpe?g|png|gif|webp|heic|bmp|svg)$/.test(e) ? 'img' : /^(mp4|mov|mkv|webm|avi)$/.test(e) ? 'vid' : /^(mp3|m4a|wav|flac|ogg|aac)$/.test(e) ? 'aud' : /^(pdf|docx?|xlsx?|pptx?|txt|md)$/.test(e) ? 'doc' : /^(zip|rar|7z|apk|exe)$/.test(e) ? 'zip' : ''; };
+let toastT = 0;
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 1900); }
+function row(name, sub) {
+  const r = document.createElement('div'); r.className = 'row';
+  const f = document.createElement('div'); f.className = 'fill';
+  const ic = document.createElement('div'); ic.className = 'kind ' + kind(name); ic.textContent = ext(name) || 'file';
+  const nm = document.createElement('div'); nm.className = 'nm';
+  const b = document.createElement('b'); b.textContent = name; b.dir = 'auto';
+  const s = document.createElement('span'); s.textContent = sub;
+  nm.append(b, s); r.append(f, ic, nm);
+  return { r, f, s };
+}
+
+// ---- what the computer holds for this phone
+let shown = '', busyUntil = 0, pcText = '', lost = 0;
+const fileRows = {};
+async function refresh() {
+  let d;
+  try { d = await (await fetch('list', { cache: 'no-store' })).json(); lost = 0; }
+  catch { if (++lost >= 3) document.body.classList.add('off'); return; }
+  document.body.classList.remove('off');
+  if (d.pc) $('#who').textContent = d.pc;
+  const key = JSON.stringify(d.files);
+  if (key !== shown) {
+    shown = key;
+    const box = $('#files'); box.textContent = '';
+    for (const k in fileRows) delete fileRows[k];
+    $('#all').style.display = d.files.length > 1 ? '' : 'none';
+    if (!d.files.length) { const e = document.createElement('div'); e.className = 'empty'; e.innerHTML = ICON.shelf + '<span>Nothing yet. Drop a file on the pill on the computer and it shows up here.</span>'; box.appendChild(e); }
+    d.files.forEach((f, i) => {
+      const o = row(f.name, size(f.size)); o.r.style.animationDelay = i * 50 + 'ms'; o.sub = size(f.size);
+      const a = document.createElement('a'); a.className = 'act'; a.href = 'f/' + f.i; a.innerHTML = ICON.down + 'Get'; a.setAttribute('download', f.name);
+      a.addEventListener('click', () => { busyUntil = Date.now() + 8000; o.r.classList.remove('ok', 'bad'); o.f.style.width = '4%'; o.s.textContent = 'Starting…'; setTimeout(refresh, 300); });
+      o.a = a; o.r.appendChild(a); box.appendChild(o.r); fileRows[f.name] = o;
+    });
+  }
+  const moving = {}; (d.out || []).forEach((o) => { moving[o.name] = o; });
+  for (const name in fileRows) {
+    const o = fileRows[name], m = moving[name];
+    if (!m) { if (o.live) { o.live = false; o.r.classList.remove('ok', 'bad', 'go'); o.f.style.width = '0'; o.s.textContent = o.sub; } continue; }
+    o.live = true;
+    if (m.done) { o.r.classList.remove('go'); o.r.classList.add(m.p >= 1 ? 'ok' : 'bad'); o.s.textContent = m.p >= 1 ? 'Saved on this phone' : 'Stopped. Tap Get to try again'; }
+    else { busyUntil = Date.now() + 3000; o.r.classList.remove('ok', 'bad'); o.r.classList.add('go'); o.f.style.width = Math.max(4, m.p * 100).toFixed(1) + '%'; o.s.textContent = Math.round(m.p * 100) + '% of ' + o.sub; }
+  }
+  if ((d.text || '') !== pcText) { pcText = d.text || ''; $('#pctext').textContent = pcText; $('#pc').classList.toggle('on', !!pcText.trim()); }
+}
+(async function loop() { await refresh(); setTimeout(loop, Date.now() < busyUntil ? 350 : 2500); })();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+window.addEventListener('pagehide', () => { try { navigator.sendBeacon('bye'); } catch {} });
+$('#all').addEventListener('click', () => { Object.values(fileRows).forEach((o, i) => setTimeout(() => o.a.click(), i * 700)); });
+
+// ---- sending to the computer: one after another, each can be stopped or tried again
+const queue = []; let sending = false, sent = 0, total = 0;
+function count() { $('#upcount').textContent = total ? sent + ' of ' + total : ''; $('#upwrap').style.display = total ? '' : 'none'; }
+function add(file) {
+  const o = row(file.name, 'Waiting · ' + size(file.size)); o.file = file;
+  const b = document.createElement('button'); b.className = 'act round'; b.innerHTML = ICON.x; b.setAttribute('aria-label', 'Stop');
+  b.addEventListener('click', () => {
+    if (o.state === 'bad') { o.state = ''; o.r.classList.remove('bad'); o.f.style.width = '0'; o.s.textContent = 'Waiting · ' + size(file.size); b.innerHTML = ICON.x; queue.push(o); pump(); }
+    else if (o.xhr) o.xhr.abort();
+    else { const i = queue.indexOf(o); if (i >= 0) queue.splice(i, 1); o.r.remove(); total--; count(); }
+  });
+  o.b = b; o.r.appendChild(b); $('#ups').prepend(o.r); queue.push(o); total++; count(); pump();
+}
+function pump() {
+  if (sending || !queue.length) return;
+  const o = queue.shift(); sending = true;
+  const x = o.xhr = new XMLHttpRequest();
+  const fail = (why) => { o.xhr = null; o.state = 'bad'; o.r.classList.remove('go'); o.r.classList.add('bad'); o.s.textContent = why; o.b.innerHTML = ICON.redo; sending = false; pump(); };
+  x.open('POST', 'up?n=' + encodeURIComponent(o.file.name));
+  o.r.classList.add('go');
+  x.upload.onprogress = (e) => { if (e.lengthComputable) { o.f.style.width = Math.max(4, e.loaded / e.total * 100).toFixed(1) + '%'; o.s.textContent = Math.round(e.loaded / e.total * 100) + '% of ' + size(o.file.size); } };
+  x.onload = () => {
+    if (x.status !== 200) return fail('Could not send. Tap to try again');
+    o.xhr = null; o.r.classList.remove('go'); o.r.classList.add('ok'); o.s.textContent = 'On the computer'; o.b.remove(); sent++; count(); sending = false;
+    if (!queue.length) toast(sent === 1 ? 'Sent to the computer' : sent + ' files sent');
+    pump();
+  };
+  x.onerror = () => fail('Could not send. Tap to try again');
+  x.onabort = () => fail('Stopped. Tap to send again');
+  x.send(o.file);
+}
+for (const id of ['#media', '#any']) $(id).addEventListener('change', (e) => { [...e.target.files].forEach(add); e.target.value = ''; });
+
+// ---- text and links
+$('#paste').addEventListener('click', async () => {
+  try { const t = await navigator.clipboard.readText(); if (t) $('#text').value = t; else toast('Nothing to paste'); }
+  catch { $('#text').focus(); toast('Hold the box and choose Paste'); }      // over plain http some phones only allow pasting by hand
+});
+$('#send').addEventListener('click', async () => {
+  const t = $('#text').value;
+  if (!t.trim()) { $('#text').focus(); toast('Type something first'); return; }
+  try { const r = await fetch('text', { method: 'POST', body: t }); if (r.ok) { $('#text').value = ''; toast('On the computer, ready to paste'); } else toast('Could not send'); }
+  catch { toast('Could not send'); }
+});
+$('#copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(pcText); toast('Copied'); }
+  catch { $('#text').value = pcText; $('#text').focus(); $('#text').select(); toast('Shown in the box. Copy it from there'); }
+});
+</script>
+</body>
+</html>

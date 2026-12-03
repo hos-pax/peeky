@@ -3,10 +3,12 @@
 
 mod audio;
 mod audio_dev;
+mod beam;
 mod clip;
 mod hit;
 mod lyrics;
 mod media;
+mod mon;
 mod net;
 mod ocr;
 mod notif;
@@ -282,6 +284,27 @@ fn update_check() -> String {
 fn update_install() -> bool {
     update::install()
 }
+#[tauri::command]
+fn set_mon(on: bool) {
+    mon::ON.store(on, SeqCst)
+}
+#[tauri::command(async)]
+fn beam_start() -> Value {
+    beam::start()
+}
+#[tauri::command(async)]
+fn beam_pick_dir() -> String {
+    beam::choose_dir()
+}
+#[tauri::command]
+fn beam_stop(force: bool) -> bool {
+    if force {
+        beam::stop();
+        false
+    } else {
+        beam::release()
+    }
+}
 #[tauri::command(async)]
 fn speedo_cmd(cmd: String, id: Option<String>, on: Option<bool>) -> Value {
     speedo::command(&cmd, id, on)
@@ -538,7 +561,7 @@ fn main() {
             notes_get, note_save, note_pin, note_fired, note_remove,
             telemetry_get, watchdog_scan, watchdog_clean, watchdog_kill, agy_hub_get, agy_focus, agy_open,
             lyrics_get, lyrics_search, lyrics_pick, lyrics_offset, audio_outputs, audio_set_output, audio_cycle_output,
-            vault_list, vault_generate, vault_save, vault_edit, fg_context, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out
+            vault_list, vault_generate, vault_save, vault_edit, fg_context, set_mon, beam_start, beam_stop, beam_pick_dir, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out
         ])
         .setup(move |app| {
             let _ = sys::APP.set(app.handle().clone());
@@ -562,6 +585,7 @@ fn main() {
             notif::scan_shortcuts();
             hit::start_hotkey();
             update::start();
+            mon::start();
             if settings::flag("dualMonitors") {
                 hit::sync_windows();
             }

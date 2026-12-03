@@ -1,6 +1,6 @@
 [package]
 name = "peeky"
-version = "2.1.2"
+version = "2.2.0"
 edition = "2021"
 
 [build-dependencies]
@@ -17,6 +17,7 @@ webview2-com = "0.39"
 windows-core = "0.62"
 windows-future = "0.3"
 ed25519-compact = { version = "2", default-features = false, features = ["std"] }
+qrcode = { version = "0.14", default-features = false }
 
 [dependencies.windows]
 version = "0.62"

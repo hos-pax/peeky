@@ -12,8 +12,9 @@
 <canvas id="fx" width="700" height="110"></canvas>
 
 <div id="island">
-  <canvas id="glass-gl"></canvas>
-  <canvas id="sky"></canvas>
+  <i id="edge"></i>
+  <div id="plate"><canvas id="glass-gl"></canvas><canvas id="sky"></canvas></div>
+  <i id="flow-line"></i>
 
   <!-- idle: just the time (or a running countdown) -->
   <div class="view on" data-view="idle">
@@ -34,6 +35,8 @@
     <button class="ib" data-act="ocr" data-icon="scan" title="Grab text from the screen: drag a box around it (Ctrl+Alt+T)"></button>
     <button class="ib" data-act="clips" id="t-clips" data-icon="clipboard" title="Clipboard history"></button>
     <button class="ib" data-act="notes" id="t-notes" data-icon="jot" title="Quick note (Ctrl+Alt+N)"></button>
+    <button class="ib" data-act="mon" id="t-mon" data-icon="pulse" title="Processor, memory and network"></button>
+    <button class="ib" data-act="beam" id="t-beam" data-icon="phone" title="Send to phone / get from phone"></button>
     <button class="ib" data-act="vault" id="t-vault" data-icon="key" title="Passwords"></button>
     <button class="ib" data-act="watchdog" id="t-watch" data-icon="activity" title="System Telemetry, Render/Build Watchdog, Persian Rescue & Focus"></button>
     <button class="ib hidden" data-act="speedo" id="t-speedo" data-icon="shield" title="Speedo VPN"></button>
@@ -86,7 +89,7 @@
   <div class="view" data-view="held">
     <div id="hd-files"></div>
     <button id="hd-more" class="dim" title="Show all the files"></button>
-    <button class="ib small" id="hd-menu" data-icon="more" title="Menu"></button>
+    <button class="ib small" id="hd-menu" data-icon="more" title="Put the files away and show the menu (the shelf button brings them back)"></button>
   </div>
 
   <!-- volume HUD -->

@@ -52,6 +52,8 @@ const ICONS = {
   cal: `<rect ${S} x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path ${S} d="M4 10h16M8.5 3.5V7M15.5 3.5V7"/>`,
   drop: '<path fill="currentColor" d="M12 3.5c3.2 3.9 5.5 6.7 5.5 9.800a5.500 5.500 0 0 1-11 0c0-3.100 2.300-5.900 5.500-9.800z"/>',
   search: `<circle ${S} cx="10.5" cy="10.5" r="6"/><path ${S} d="M15 15l5 5"/>`,
+  pulse: `<path ${S} d="M3 12.5h4l2.5-7 4 13 2.5-6H21"/>`,
+  phone: `<rect ${S} x="7" y="3" width="10" height="18" rx="2.5"/><path ${S} d="M11 17.5h2"/>`,
   edit: `<path ${S} d="M4.5 19.5h4l10-10-4-4-10 10zM13 7l4 4"/>`,
   gear: `<circle ${S} cx="12" cy="12" r="2.8"/><path ${S} d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M18 6l-1.6 1.6M7.6 16.4L6 18"/>`,
   monitor: `<rect ${S} x="3" y="4" width="18" height="12" rx="2.2"/><path ${S} d="M8 20h8M12 16v4"/>`,
@@ -72,12 +74,12 @@ const st = {
   hover: false, enteredAt: 0, leftAt: 0, picking: false,
   manual: null,                 // 'tools' | 'timer' chosen by the user while hovering
   notif: null, queue: [], notifEndsAt: 0,
-  history: [], unseen: 0, stackOpen: false,       // mirrors the Windows notification center
+  history: [], unseen: 0, stackOpen: false, openGroups: new Set(),       // mirrors the Windows notification center
   stackKind: 'notifs',                             // what the stack under the pill lists: 'notifs' | 'files' | 'clips'
   clips: [],                                       // clipboard history (previews; the full texts stay in the main process)
   dragOut: false,                                  // a shelf file is being dragged out right now
   hudUntil: 0,                                     // short status line (copied / charger / Bluetooth / files held)
-  shelf: [], dragAt: 0,                            // files parked on the pill; dragAt = a file is being dragged over it
+  shelf: [], dragAt: 0, heldHidden: false,         // files parked on the pill; heldHidden when folded via three dots
   scrubbing: false,
   volUntil: 0, volSeen: false, vol: 50, mute: false, volLocalAt: 0, volApp: '',
   media: { active: false, playing: false, title: '', artist: '', pos: 0, dur: 0, at: 0, key: '', video: false },
@@ -111,7 +113,8 @@ function syncMouse(force) {
   const want = st.hover || (st.typing && !st.parked) || st.dragOut || st.pillDrag;
   if (force || want !== mouseSent) { mouseSent = want; window.qazi.setInteractive(want); }
 }
-setInterval(() => syncMouse(true), 2000);      // fallback heartbeat; interactive transitions always emit right away
+let mouseBeat = 0;
+setInterval(() => { if (mouseSent || ++mouseBeat % 4 === 0) syncMouse(true); }, 500);      // fallback heartbeat; interactive transitions emit immediately
 const timer = { left: 25 * 60000, endAt: 0, running: false, done: false };
 const views = Object.fromEntries($$('.view').map((v) => [v.dataset.view, v]));
 let cur = 'idle';
@@ -130,7 +133,7 @@ function pickView() {
   if (now < st.volUntil) return 'vol';
   if (now < st.hudUntil) return 'hud';
   if (st.manual) return st.manual;
-  if (st.shelfOn && st.shelf.length) return 'held';      // held files stay on the pill until they are taken out
+  if (st.shelfOn && st.shelf.length && !st.heldHidden) return 'held';      // held files stay on the pill until they are taken out
   const m = st.media;
   if (musicOn() && !st.menuMode && (m.playing || now - st.pausedAt < 12000)) return 'media';
   if (st.hover && now - st.enteredAt > 130) return 'tools';
@@ -162,8 +165,8 @@ function updateTuck() {
 function render() {
   // nothing closes while a file is on its way out, while typing, or right after it was opened from the tray / a shortcut
   const now = Date.now(), away = !st.hover && !st.dragOut && !st.typing && now > st.holdUntil;
-  // the password list and a fresh password stay until the user closes them: they are used together with another window
-  if (st.stackOpen && st.stackKind !== 'vault' && away && now - st.leftAt > 650) setStack(false);
+  // vault and active phone beam stay open while user works with another device/window
+  if (st.stackOpen && st.stackKind !== 'vault' && st.stackKind !== 'beam' && away && now - st.leftAt > 650) setStack(false);
   if (away && !st.stackOpen && now - st.leftAt > 380 && st.manual !== 'gen') st.manual = null;
   const viz = st.media.playing && musicOn() && st.visuals;
   if (viz !== st.vizOn) { st.vizOn = viz; window.qazi.setViz(viz); }
@@ -182,6 +185,7 @@ function render() {
     views[v].classList.add('on');
     cur = v;
     if (v === 'tools' && was === 'idle' && st.hover && !st.pillDrag) sfx.tick();
+    if (typeof glPoke === 'function') glPoke(540);
   }
   const w = clamp(Math.ceil(views[cur].offsetWidth), 70, 680);
   if (island.dataset.w !== String(w) || st.tucked === false && island.dataset.w === 'tuck') {
@@ -189,18 +193,19 @@ function render() {
     island.style.width = w + 'px';
     glow.style.width = w + 50 + 'px'; glow.style.marginLeft = -(w + 50) / 2 + 'px';
     window.qazi.setPillWidth(w);
-    if (typeof glPoke === 'function') glPoke(480);
+    if (typeof glPoke === 'function') glPoke(540);
     if (sideN) placeSide();
   }
 }
-function idleRenderTick() {
-  if (!st.tucked || st.notif || st.hover || st.stackOpen || st.typing || timer.running || st.manual || st.dragOut || st.gamePeek || Date.now() < Math.max(st.volUntil, st.hudUntil, st.revealUntil, st.holdUntil)) {
-    render();
-  } else {
-    updateTuck();
-  }
-}
-setInterval(idleRenderTick, 180);
+// Smart idle scheduling: runs ~2x/s when at rest, snaps to 14x/s while interacting or animating
+let renderedAt = 0;
+setInterval(() => {
+  const now = Date.now();
+  const live = st.hover || st.stackOpen || st.typing || st.notif || st.manual || st.dragOut || st.scrubbing || st.peekSince || st.force || st.gamePeek
+    || now < st.hudUntil + 400 || now < st.volUntil + 400 || now < st.revealUntil + 400 || now < st.holdUntil + 400
+    || now - st.leftAt < 1500 || now - st.dragAt < 700 || now - st.enteredAt < 400;
+  if (live || now - renderedAt >= 450) { renderedAt = now; render(); }
+}, 70);
 
 // ------------------------------------------------------------ cursor: hover + specular rim + shake dizzy + click-through
 let shakeLastX = 0, shakeDir = 0, shakeFlips = 0, shakeFirstT = 0, cursorInsideNear = false;
@@ -522,6 +527,7 @@ window.qazi.clipsGet().then(setClips);
 
 function renderStack() {
   stackList.textContent = '';
+  stackList.classList.toggle('panel', ['settings', 'beam', 'mon'].includes(st.stackKind));      // one card, not a scrollable list
   if (st.stackKind !== 'vault' && stackHead.dataset.kind) { stackHead.textContent = ''; stackHead.dataset.kind = ''; stackHead.classList.remove('on'); }
   if (st.stackKind === 'files') { renderFiles(); return; }
   if (st.stackKind === 'clips') { renderClips(); return; }
@@ -532,6 +538,8 @@ function renderStack() {
   if (st.stackKind === 'watchdog') { renderWatchdog(); return; }
   if (st.stackKind === 'agy') { renderAgyHub(); return; }
   if (st.stackKind === 'lyrics') { renderLyrics(); return; }
+  if (st.stackKind === 'beam') { renderBeam(); return; }
+  if (st.stackKind === 'mon') { renderMon(); return; }
   if (st.stackKind === 'tour') { renderTour(); return; }
   $('#stack-clear').textContent = 'Clear all';
   $('#stack-clear').classList.toggle('hidden', !st.history.length);
@@ -539,8 +547,12 @@ function renderStack() {
     const e = document.createElement('div'); e.className = 'row empty'; e.textContent = 'No notifications';
     stackList.appendChild(e); return;
   }
-  st.history.forEach((n, i) => {
-    const row = document.createElement('div'); row.className = 'row'; row.style.setProperty('--i', Math.min(i, 6));
+  // Grouped per-app piles: newest shows a count pill; click expands the app's group
+  const groups = new Map();
+  for (const n of st.history) { const k = n.aumid || n.app || '?'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n); }
+  let i = 0;
+  const line = (n, extra) => {
+    const row = document.createElement('div'); row.className = 'row' + (extra ? ' ' + extra : ''); row.style.setProperty('--i', Math.min(i++, 6));
     const ic = document.createElement('div'); ic.className = 'ic'; paintIcon(ic, n);
     const app = document.createElement('span'); app.className = 'app dim'; app.textContent = n.app || '';
     const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
@@ -549,14 +561,40 @@ function renderStack() {
     mq.appendChild(document.createTextNode((n.body || '').replace(/\s+/g, ' ')));
     box.appendChild(mq);
     const tm = document.createElement('span'); tm.className = 'tm dim'; tm.textContent = rel(n.ts);
-    const x = document.createElement('button'); x.className = 'x'; x.title = 'Dismiss'; x.innerHTML = svg('close');
+    const x = document.createElement('button'); x.className = 'x'; x.innerHTML = svg('close');
     row.append(ic, app, box, tm, x);
     row.addEventListener('mouseenter', () => startMarquee(box));
     row.addEventListener('mouseleave', () => stopMarquee(box));
+    return { row, x, tm };
+  };
+  const one = (n, extra) => {
+    const { row, x } = line(n, extra); x.title = 'Dismiss';
     row.addEventListener('click', () => { if (n.aumid) window.qazi.activate(n.id, n.aumid); dropHistory(n.id); });
     x.addEventListener('click', (e) => { e.stopPropagation(); dropHistory(n.id); window.qazi.dismiss(n.id); });
     stackList.appendChild(row);
-  });
+  };
+  for (const [k, list] of groups) {
+    if (list.length === 1) { one(list[0]); continue; }
+    const dropAll = () => { for (const n of list.slice()) { window.qazi.dismiss(n.id); dropHistory(n.id); } };
+    if (!st.openGroups.has(k)) {
+      const { row, x, tm } = line(list[0], 'pile'); x.title = 'Dismiss all ' + list.length; row.title = 'Click to see all ' + list.length;
+      const c = document.createElement('span'); c.className = 'count'; c.textContent = list.length; row.insertBefore(c, tm);
+      row.addEventListener('click', () => { st.openGroups.add(k); const y = stackList.scrollTop; renderStack(); stackList.scrollTop = y; });
+      x.addEventListener('click', (e) => { e.stopPropagation(); dropAll(); });
+      stackList.appendChild(row);
+    } else {
+      const head = document.createElement('div'); head.className = 'row grouphead'; head.style.setProperty('--i', Math.min(i++, 6));
+      const ic = document.createElement('div'); ic.className = 'ic'; paintIcon(ic, list[0]);
+      const nm = document.createElement('b'); nm.textContent = list[0].app || 'Notifications';
+      const less = document.createElement('button'); less.className = 'go'; less.textContent = 'Show less';
+      const all = document.createElement('button'); all.className = 'go'; all.textContent = 'Clear';
+      head.append(ic, nm, less, all);
+      less.addEventListener('click', () => { st.openGroups.delete(k); const y = stackList.scrollTop; renderStack(); stackList.scrollTop = y; });
+      all.addEventListener('click', () => { st.openGroups.delete(k); dropAll(); });
+      stackList.appendChild(head);
+      list.forEach((n) => one(n, 'member'));
+    }
+  }
 }
 let freshT = 0;
 function setStack(open, kind) {
@@ -564,6 +602,8 @@ function setStack(open, kind) {
   if (st.stackOpen === open && (!open || kind === st.stackKind)) return;
   if (st.stackOpen && st.stackKind === 'vault') releaseKeys(true);      // leaving the passwords: the keyboard goes back
   if (open && kind === 'vault') { st.vaultQ = ''; st.vaultSel = 0; stackHead.dataset.kind = ''; }
+  if (st.stackOpen && st.stackKind === 'beam' && !(open && kind === 'beam')) beamClose();
+  if (open && kind === 'beam') beamOpen();
   st.stackOpen = open;
   window.qazi.setStackOpen(open);
   if (open) st.stackKind = kind;
@@ -572,7 +612,11 @@ function setStack(open, kind) {
   $('#t-shelf').classList.toggle('active', open && st.stackKind === 'files');
   $('#t-clips').classList.toggle('active', open && st.stackKind === 'clips');
   $('#t-notes').classList.toggle('active', open && st.stackKind === 'notes');
+  const monBtn = $('#t-mon'); if (monBtn) monBtn.classList.toggle('active', open && st.stackKind === 'mon');
+  const beamBtn = $('#t-beam'); if (beamBtn) beamBtn.classList.toggle('active', open && st.stackKind === 'beam');
+  window.qazi.setMon(open && kind === 'mon');
   $('#t-vault').classList.toggle('active', open && st.stackKind === 'vault');
+  const lyrBtn = $('#b-lyr'); if (lyrBtn) lyrBtn.classList.toggle('active', open && st.stackKind === 'lyrics');
   $('#t-watch').classList.toggle('active', open && (st.stackKind === 'watchdog' || st.stackKind === 'agy'));
   $('#t-gear').classList.toggle('active', open && st.stackKind === 'settings');
   $('#t-speedo').classList.toggle('active', open && st.stackKind === 'speedo');
@@ -627,8 +671,10 @@ $('#stack-clear').addEventListener('click', () => {
 // ------------------------------------------------------------ file shelf
 // Drop files on the pill and they wait there (only their paths are remembered); drag them out again anywhere.
 function setShelf(list) {
+  const had = st.shelf.length;
   st.shelf = Array.isArray(list) ? list : [];
   const n = st.shelf.length;
+  if (n > had || !n) st.heldHidden = false;      // a new file reveals shelf again; empty shelf resets
   $('#t-shelf').classList.toggle('hidden', !n);
   shelfBadge.textContent = n > 9 ? '9+' : n; shelfBadge.classList.toggle('on', n > 0);
   const chip = $('#i-shelf');
@@ -702,7 +748,8 @@ window.qazi.onShelfDragging((on) => {
   render();
 });
 $('#hd-more').addEventListener('click', () => setStack(!(st.stackOpen && st.stackKind === 'files'), 'files'));
-$('#hd-menu').addEventListener('click', () => { setStack(false); st.manual = 'tools'; render(); });
+// the three dots put held files away into shelf badge (shelf button restores them)
+$('#hd-menu').addEventListener('click', () => { st.heldHidden = true; setStack(false); st.manual = 'tools'; render(); });
 // the shelf button itself is a handle for everything on the shelf
 $('#t-shelf').addEventListener('dragstart', (e) => { e.preventDefault(); window.qazi.shelfDrag(st.shelf.map((f) => f.path)); });
 
@@ -711,11 +758,14 @@ const DEFAULT_PAL = ['#1f0e6b', '#33199a', '#4c2cbf'];     // dark violet night 
 // Skins: animated surfaces the pill can wear. At rest they move slowly; with music they react to the sound.
 const THEMES = {
   liquid: { name: 'Liquid Glass', pal: ['#38bdf8', '#818cf8', '#e879f9'] },
+  batman: { name: 'Armored Batman', pal: ['#475569', '#93c5fd', '#e0f2fe'] },
   nebula: { name: 'Nebula', pal: ['#7a1fd1', '#c0269a', '#ff4f9a'] },
   crystal: { name: 'Sapphire', pal: ['#2b36d9', '#5a48f0', '#9a6bff'] },
   ember: { name: 'Ember', pal: ['#a8081d', '#dc1230', '#ff4a3d'] },
   reactor: { name: 'Reactor', pal: ['#2f8f12', '#6fd61f', '#b6ff3a'] },
   venom: { name: 'Venom', pal: ['#3a3d47', '#8a8f9c', '#e6eaf2'] },
+  aurora: { name: 'Aurora', pal: ['#0f8f6a', '#22c7c0', '#7a5cff'] },
+  neon: { name: 'Neon edge', pal: ['#7a55f0', '#22d3ee', '#ff4fd8'] },
   cloud: { name: 'Storm cloud', pal: ['#7f93b3', '#b9c8e0', '#ffffff'] },
   water: { name: 'Water', pal: ['#0b5fd6', '#1aa6e8', '#5fe0e6'] },
   lava: { name: 'Lava', pal: ['#e02a0c', '#ff7a18', '#ffd24a'] },
@@ -724,7 +774,7 @@ const THEMES = {
 const palette = DEFAULT_PAL;
 let lookNow = null, lookDrawn = 'sky';
 function applyPal() {       // the accent colours (glow, switches) follow whatever the pill is wearing
-  const p = THEMES[lookNow] ? THEMES[lookNow].pal : palette;
+  const p = THEMES[lookNow] ? THEMES[lookNow].pal : THEMES[st.skin] ? THEMES[st.skin].pal : palette;
   const r = document.documentElement.style;
   r.setProperty('--c1', p[0]); r.setProperty('--c2', p[1]); r.setProperty('--c3', p[2]);
 }
@@ -738,8 +788,8 @@ function setArt(b64) {
   img.onerror = () => setArt(null);
   img.src = url;
 }
-// ------------------------------------------------------------ synced song lyrics (always-on kinetic typography + karaoke highlight)
-let lyrWordEls = [], lyrWordBounds = [], lyrLastWord = -2, lyrBeatT = 0;
+// ------------------------------------------------------------ synced song lyrics (always-on 2-4 word phrase-chunked kinetic typography)
+let lyrWordEls = [], lyrWordBounds = [], lyrLastWord = -2, lyrBeatT = 0, lyrChunkKey = '', lyrChunkCache = { key: '', chunks: [] };
 function fmtLyrT(ms) {
   const s = Math.max(0, Math.floor(ms / 1000)), m = Math.floor(s / 60);
   return m + ':' + String(s % 60).padStart(2, '0');
@@ -751,18 +801,48 @@ function artBeat() {
   clearTimeout(lyrBeatT);
   lyrBeatT = setTimeout(() => art.classList.remove('lyr-beat'), 260);
 }
+function buildPhraseChunks(rawLine, lineStart, lineEnd) {
+  const clean = String(rawLine || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const words = clean.split(' ').filter(Boolean);
+  const n = words.length;
+  if (n <= 3 || (n === 4 && clean.length <= 23)) {
+    return [{ words, start: lineStart, end: lineEnd }];
+  }
+  const byCount = Math.ceil(n / 3);
+  const byChars = Math.ceil(clean.length / 22);
+  const k = clamp(Math.max(byCount, byChars), 2, Math.max(2, Math.floor(n / 2)));
+  const q = Math.floor(n / k), rem = n % k;
+  const groups = [];
+  let off = 0;
+  for (let i = 0; i < k; i++) {
+    const take = q + (i < rem ? 1 : 0);
+    groups.push(words.slice(off, off + take));
+    off += take;
+  }
+  const weights = groups.map((cw) => cw.reduce((s, w) => s + Math.max(2, w.length) + 1.8, 0));
+  const totalW = Math.max(1, weights.reduce((a, b) => a + b, 0));
+  const span = Math.max(600, lineEnd - lineStart);
+  let acc = 0;
+  return groups.map((cw, ci) => {
+    const sMs = lineStart + (acc / totalW) * span;
+    acc += weights[ci];
+    const eMs = ci === groups.length - 1 ? lineEnd : lineStart + (acc / totalW) * span;
+    return { words: cw, start: sMs, end: eMs };
+  });
+}
 function resetLyrics(key, title, artist) {
   st.lyrics = { key: key || '', status: '', track: title || '', artist: artist || '', synced: [], plain: '', instrumental: false, timedMode: 'none', offsetMs: 0 };
   st.lyricsIdx = -2;
   st.lyricsQueryOpen = false;
-  lyrWordEls = []; lyrWordBounds = []; lyrLastWord = -2;
+  lyrWordEls = []; lyrWordBounds = []; lyrLastWord = -2; lyrChunkKey = ''; lyrChunkCache = { key: '', chunks: [] };
   updateLyricUi();
 }
 function updateLyricUi() {
   const meta = $('.meta');
   const btn = $('#b-lyr');
   const l = st.lyrics || {};
-  const hasSync = !!(st.media.active && !st.media.video && l.key === st.media.key && Array.isArray(l.synced) && l.synced.length);
+  const hasSync = !!(st.lyricsMode && st.media.active && !st.media.video && l.key === st.media.key && Array.isArray(l.synced) && l.synced.length);
   const canShow = !!(st.media.active && !st.media.video);
   if (btn) {
     btn.classList.toggle('hidden', !canShow);
@@ -782,7 +862,7 @@ function updateLyricUi() {
 }
 function syncLyricLine(forceUi) {
   const l = st.lyrics;
-  if (!st.media.active || st.media.video || !l || l.key !== st.media.key || !l.synced.length) return;
+  if (!st.lyricsMode || !st.media.active || st.media.video || !l || l.key !== st.media.key || !l.synced.length) return;
   const off = Number(l.offsetMs) || 0;
   const pos = mediaPos();
   const arr = l.synced;
@@ -793,65 +873,25 @@ function syncLyricLine(forceUi) {
   }
   const curStart = idx >= 0 ? arr[idx].ms + off : 0;
   const nextStart = idx + 1 < arr.length ? arr[idx + 1].ms + off : Math.max(curStart + 4200, st.media.dur || curStart + 4200);
-  const spanMs = Math.max(700, nextStart - curStart);
+  const lineKey = `${l.key}|${idx}|${off}|${curStart}|${nextStart}`;
+  if (lyrChunkCache.key !== lineKey) {
+    const rawLine = idx >= 0 ? (arr[idx].text || '').trim() : '';
+    lyrChunkCache = { key: lineKey, chunks: buildPhraseChunks(rawLine, curStart, nextStart) };
+  }
+  const chunks = lyrChunkCache.chunks;
+  let ci = 0;
+  if (chunks.length > 1) {
+    ci = chunks.findIndex((c) => pos < c.end);
+    if (ci < 0) ci = chunks.length - 1;
+  }
+  const activeChunk = chunks[ci] || null;
+  const chunkKey = `${lineKey}#${ci}`;
+  const chunkStart = activeChunk ? activeChunk.start : curStart;
+  const chunkEnd = activeChunk ? activeChunk.end : nextStart;
+  const chunkSpan = Math.max(400, chunkEnd - chunkStart);
 
-  if (idx !== st.lyricsIdx || forceUi) {
-    const changed = idx !== st.lyricsIdx;
+  if (idx !== st.lyricsIdx) {
     st.lyricsIdx = idx;
-    lyrLastWord = -2;
-    const box = $('#m-lyric'), txt = $('#m-lyric-txt'), meta = $('.meta');
-    if (meta) meta.classList.add('has-lyric');
-    if (box && txt) {
-      const rawLine = idx >= 0 ? (arr[idx].text || '').trim() : '';
-      const isInst = !rawLine;
-      box.classList.toggle('inst', isInst);
-      txt.textContent = '';
-      txt.style.transition = 'none';
-      txt.style.transform = '';
-      lyrWordEls = [];
-      lyrWordBounds = [];
-
-      if (isInst) {
-        const w = document.createElement('span');
-        w.className = 'lyr-inst';
-        w.innerHTML = '<i></i><i></i><i></i>';
-        txt.appendChild(w);
-      } else {
-        const isRtl = /[\u0600-\u06FF\u0590-\u05FF]/.test(rawLine);
-        const lineWrap = document.createElement('span');
-        lineWrap.className = 'lyric-line';
-        lineWrap.dir = isRtl ? 'rtl' : 'ltr';
-        const words = rawLine.split(/\s+/).filter(Boolean);
-        let totalW = 0;
-        const weights = words.map((wd) => { const w = Math.max(2, wd.length + 1.8); totalW += w; return w; });
-        let acc = 0;
-        words.forEach((wd, wi) => {
-          const sp = document.createElement('span');
-          sp.className = 'lw';
-          sp.style.setProperty('--wi', wi);
-          sp.textContent = wd;
-          lineWrap.appendChild(sp);
-          lyrWordEls.push(sp);
-          acc += weights[wi];
-          lyrWordBounds.push(acc / Math.max(1, totalW));
-        });
-        txt.appendChild(lineWrap);
-
-        const overflow = txt.scrollWidth - box.clientWidth;
-        if (overflow > 6) {
-          const panSec = clamp((spanMs * 0.72) / 1000, 1.8, 6.2).toFixed(2);
-          txt.style.transition = `transform ${panSec}s linear 0.32s`;
-          requestAnimationFrame(() => {
-            txt.style.transform = `translateX(${isRtl ? overflow : -overflow}px)`;
-          });
-        }
-        if (changed && !forceUi && idx >= 0) {
-          artBeat();
-          if (typeof glPoke === 'function') glPoke(540);
-          if (typeof spawnLyricSparkle === 'function') spawnLyricSparkle();
-        }
-      }
-    }
     if (st.stackOpen && st.stackKind === 'lyrics') {
       const rows = [...stackList.querySelectorAll('.row.lyr')];
       rows.forEach((row, rIdx) => {
@@ -865,9 +905,58 @@ function syncLyricLine(forceUi) {
     }
   }
 
-  // Real-time word-by-word karaoke sweep across the active lyric line
+  if (chunkKey !== lyrChunkKey || forceUi) {
+    const changed = chunkKey !== lyrChunkKey;
+    lyrChunkKey = chunkKey;
+    lyrLastWord = -2;
+    const box = $('#m-lyric'), txt = $('#m-lyric-txt'), meta = $('.meta');
+    if (meta) meta.classList.add('has-lyric');
+    if (box && txt) {
+      const isInst = !activeChunk || !activeChunk.words.length;
+      box.classList.toggle('inst', isInst);
+      txt.textContent = '';
+      lyrWordEls = [];
+      lyrWordBounds = [];
+
+      if (isInst) {
+        box.classList.remove('is-rtl');
+        const w = document.createElement('span');
+        w.className = 'lyr-inst';
+        w.innerHTML = '<i></i><i></i><i></i>';
+        txt.appendChild(w);
+      } else {
+        const chunkText = activeChunk.words.join(' ');
+        const isRtl = /[\u0600-\u06FF\u0590-\u05FF]/.test(chunkText);
+        box.classList.toggle('is-rtl', isRtl);
+        const phraseWrap = document.createElement('span');
+        phraseWrap.className = 'lyric-phrase';
+        phraseWrap.dir = isRtl ? 'rtl' : 'ltr';
+        let totalW = 0;
+        const weights = activeChunk.words.map((wd) => { const w = Math.max(2, wd.length + 1.8); totalW += w; return w; });
+        let acc = 0;
+        activeChunk.words.forEach((wd, wi) => {
+          const sp = document.createElement('span');
+          sp.className = 'lw';
+          sp.style.setProperty('--wi', wi);
+          sp.textContent = wd;
+          phraseWrap.appendChild(sp);
+          lyrWordEls.push(sp);
+          acc += weights[wi];
+          lyrWordBounds.push(acc / Math.max(1, totalW));
+        });
+        txt.appendChild(phraseWrap);
+        if (changed && !forceUi && idx >= 0) {
+          artBeat();
+          if (typeof glPoke === 'function') glPoke(540);
+          if (typeof spawnLyricSparkle === 'function') spawnLyricSparkle();
+        }
+      }
+    }
+  }
+
+  // Real-time word-by-word karaoke beam inside the current 2-4 word phrase
   if (lyrWordEls.length) {
-    const prog = clamp((pos - curStart) / spanMs, 0, 0.999);
+    const prog = clamp((pos - chunkStart) / chunkSpan, 0, 0.999);
     let activeW = 0;
     for (let i = 0; i < lyrWordBounds.length; i++) {
       if (prog <= lyrWordBounds[i]) { activeW = i; break; }
@@ -897,6 +986,8 @@ function onLyrics(m) {
     offsetMs: Number(m.offsetMs) || 0,
   };
   st.lyricsIdx = -2;
+  lyrChunkKey = '';
+  lyrChunkCache = { key: '', chunks: [] };
   lyrLastWord = -2;
   updateLyricUi();
   render();
@@ -1507,6 +1598,58 @@ const PAINT = {
     }
     drawStars(g, t, dt, x0, x1, W, A * 0.85, 2);
   },
+  // northern lights: green, teal and violet curtains dancing smoothly
+  aurora(g, t, dt, x0, x1, W, A) {
+    g.globalAlpha = A; g.fillStyle = '#040a14'; g.fillRect(x0, 0, W, SKY_H);
+    g.globalCompositeOperation = 'lighter';
+    const C = ['60,255,170', '40,200,255', '150,90,255'], s = t * 0.001;
+    for (let b = 0; b < 3; b++) {
+      for (let x = 0; x < W; x += 8) {
+        const k = x * 0.012 + b * 1.7, lv = bandAt(x0 + x, x0, W);
+        const top = 3 + 5 * Math.sin(k * 2.1 + s * (0.5 + b * 0.13)) + 3 * Math.sin(k * 5.3 - s * 0.9);
+        const len = 20 + 9 * Math.sin(k * 3.1 + s * 0.7 + b) + lv * 14;
+        const a = clamp(0.13 + 0.13 * (0.5 + 0.5 * Math.sin(k * 4 + s * 1.3)) + lv * 0.2, 0, 0.5);
+        const gr = g.createLinearGradient(0, top, 0, top + len);
+        gr.addColorStop(0, `rgba(${C[b]},0)`); gr.addColorStop(0.3, `rgba(${C[b]},${a.toFixed(3)})`); gr.addColorStop(1, `rgba(${C[b]},0)`);
+        g.globalAlpha = A; g.fillStyle = gr; g.fillRect(x0 + x, top, 8, len);
+      }
+    }
+    drawStars(g, t, dt, x0, x1, W, A * 0.55, 3);
+  },
+  // BvS Armored Mech-Batsuit: brushed gunmetal titanium armor surface + arc visor seam reflections
+  batman(g, t, dt, x0, x1, W, A) {
+    const gr = g.createLinearGradient(x0, 0, x0 + W, SKY_H);
+    gr.addColorStop(0, '#070a0f');
+    gr.addColorStop(0.28, '#17202e');
+    gr.addColorStop(0.5, '#1e293b');
+    gr.addColorStop(0.72, '#111827');
+    gr.addColorStop(1, '#06090e');
+    g.globalAlpha = A;
+    g.fillStyle = gr;
+    g.fillRect(x0, 0, W, SKY_H);
+
+    // Subtle brushed titanium hairline grain
+    g.fillStyle = 'rgba(226, 232, 240, 0.045)';
+    for (let y = 3; y < SKY_H; y += 4) g.fillRect(x0, y, W, 1);
+
+    // Chiseled armor bevel seams left & right
+    g.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(x0 + 18, 0); g.lineTo(x0 + 30, SKY_H);
+    g.moveTo(x0 + W - 18, 0); g.lineTo(x0 + W - 30, SKY_H);
+    g.stroke();
+
+    // Sweeping specular armor sheen + ice-cyan LED pulse on music beats
+    const sweepX = x0 + ((Math.sin(t * 0.00055) * 0.5 + 0.5) * W);
+    const sheen = g.createRadialGradient(sweepX, 8, 2, sweepX, 16, Math.max(48, W * 0.28));
+    const glowAmt = 0.08 + bass * 0.24 + energy * 0.14;
+    sheen.addColorStop(0, `rgba(186, 230, 253, ${clamp(glowAmt, 0.08, 0.42).toFixed(3)})`);
+    sheen.addColorStop(0.5, `rgba(148, 163, 184, ${(glowAmt * 0.45).toFixed(3)})`);
+    sheen.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    g.fillStyle = sheen;
+    g.fillRect(x0, 0, W, SKY_H);
+  },
 };
 for (const k of Object.keys(LIQ)) PAINT[k] = (g, t, dt, x0, x1, W, A) => paintLiquid(g, t, x0, x1, W, A, LIQ[k]);
 
@@ -1750,14 +1893,82 @@ function drawIce(t, dt, on, live) {
   f.globalAlpha = 1;
 }
 // whichever of these the current skin needs; the rest are switched off first so two never share the canvas
-let aura = null;
+let aura = null, batmanOn = false;
+function drawBatman(t, dt, on, live) {
+  if (!on) {
+    if (batmanOn) { batmanOn = false; fxG.clearRect(0, 0, fx.width, fx.height); }
+    return;
+  }
+  batmanOn = true;
+  const f = fxG;
+  f.clearRect(0, 0, fx.width, fx.height);
+  const rect = island.getBoundingClientRect();
+  if (rect.width < 44 || rect.bottom < 2) return;
+  const lx = rect.left, rx = rect.right, topY = rect.top;
+  const glowPulse = 0.25 + (live ? energy * 0.55 + bass * 0.25 : 0.12 * Math.sin(t * 0.002));
+  const drawHorn = (side) => {
+    const bxOuter = side < 0 ? lx + clamp(rect.width * 0.06, 5, 11) : rx - clamp(rect.width * 0.06, 5, 11);
+    const bxInner = bxOuter + side * 14;
+    const tipX = bxOuter - side * 5.2;
+    const tipY = Math.max(1.2, topY - 11.8);
+    const crestX = bxOuter + side * 3.8;
+    const crestY = Math.max(2.5, topY - 3.6);
+    const baseY = topY + 9;
+    const grad = f.createLinearGradient(tipX, tipY, bxInner, baseY);
+    grad.addColorStop(0, '#475569');
+    grad.addColorStop(0.35, '#1e293b');
+    grad.addColorStop(0.75, '#0f172a');
+    grad.addColorStop(1, '#05070b');
+    f.save();
+    f.beginPath();
+    f.moveTo(bxOuter - side * 1.5, baseY);
+    f.quadraticCurveTo(bxOuter - side * 2.5, topY - 3, tipX, tipY);
+    f.lineTo(crestX, crestY);
+    f.lineTo(bxInner, baseY);
+    f.closePath();
+    f.fillStyle = grad;
+    f.fill();
+
+    // Inner chiseled shadow plane
+    f.beginPath();
+    f.moveTo(tipX, tipY);
+    f.lineTo(crestX, crestY);
+    f.lineTo(bxInner - side * 1.5, baseY);
+    f.lineTo(bxOuter + side * 4.5, baseY);
+    f.closePath();
+    f.fillStyle = 'rgba(5, 8, 14, 0.72)';
+    f.fill();
+
+    // Specular brushed titanium outer edge highlight
+    f.beginPath();
+    f.moveTo(bxOuter - side * 1.5, topY + 5);
+    f.quadraticCurveTo(bxOuter - side * 2.4, topY - 3, tipX, tipY);
+    f.lineTo(crestX, crestY);
+    f.strokeStyle = 'rgba(226, 232, 240, 0.72)';
+    f.lineWidth = 1.15;
+    f.lineJoin = 'round';
+    f.stroke();
+
+    // Ice-cyan visor reflection along inner bevel
+    f.beginPath();
+    f.moveTo(crestX, crestY);
+    f.lineTo(bxInner - side * 2, topY + 2);
+    f.strokeStyle = `rgba(147, 197, 253, ${clamp(glowPulse * 0.55, 0.14, 0.68).toFixed(3)})`;
+    f.lineWidth = 1.0;
+    f.stroke();
+    f.restore();
+  };
+  drawHorn(-1);
+  drawHorn(1);
+}
 function drawAura(t, dt, live) {
   const want = !st.tucked && skyA > 0.5 && ['venom', 'cloud', 'water', 'lava', 'ice'].includes(lookNow) ? lookNow : null;
   if (want !== aura) { drawGoo(t, 0, false); drawCloud(t, 0, false); drawBody(t, 0, null); drawIce(t, 0, false); aura = want; document.body.classList.toggle('scene', !!want); document.body.classList.toggle('venom', want === 'venom'); }
-  if (want === 'venom') drawGoo(t, dt, true, live);
-  else if (want === 'cloud') drawCloud(t, dt, true, live);
-  else if (want === 'ice') drawIce(t, dt, true, live);
-  else if (want) drawBody(t, dt, want, live);
+  if (want === 'venom') { drawBatman(t, dt, false, false); drawGoo(t, dt, true, live); }
+  else if (want === 'cloud') { drawBatman(t, dt, false, false); drawCloud(t, dt, true, live); }
+  else if (want === 'ice') { drawBatman(t, dt, false, false); drawIce(t, dt, true, live); }
+  else if (want) { drawBatman(t, dt, false, false); drawBody(t, dt, want, live); }
+  else drawBatman(t, dt, !st.tucked && skyA > 0.5 && lookNow === 'batman', live);
 }
 let dimA = 1;
 function drawLook(t, dt, live) {
@@ -2431,7 +2642,7 @@ function glUploadBackdrop(m) {
   } catch { /* ignore malformed backdrop chunk */ }
 }
 function glassActive() {
-  return !!(glCtx && glProg && !st.tucked && !aura && (st.liquidGlass || lookNow === 'liquid'));
+  return !!(glCtx && glProg && !st.tucked && !aura && st.skin !== 'neon' && st.skin !== 'batman' && (st.liquidGlass || lookNow === 'liquid'));
 }
 function drawGlassGL(t, dt) {
   const on = glassActive();
@@ -2476,30 +2687,37 @@ function drawGlassGL(t, dt) {
 
 let idleFrames = 0, lastT = 0, lastPaint = 0, lastLyrSyncT = 0;
 function frame(t) {
-  requestAnimationFrame(frame);
+  const wait = frameBody(t);
+  if (wait > 0) setTimeout(() => requestAnimationFrame(frame), wait);
+  else requestAnimationFrame(frame);
+}
+function frameBody(t) {
   const playing = st.media.playing && musicOn();
   const hasTopFx = !!(dragEchoes.length || edgeSweeps.length || slipstreams.length || impactBlooms.length || portalSlits.length || lyricMotes.length || st.pillDrag || mergePullActive);
-  const look = st.skin !== 'black' ? st.skin : playing && st.visuals && st.react ? 'sky' : null;
+  const plain = st.skin === 'black' || st.skin === 'neon';
+  const look = !plain ? st.skin : playing && st.visuals && st.react ? 'sky' : null;
   if (look !== lookNow) {
     if (look && lookNow) skyA = Math.min(skyA, 0.2);
     lookNow = look; applyPal();
-    glPoke(480);
+    glPoke(540);
   }
   if (look) lookDrawn = look;
   skyA += ((look ? 1 : 0) - skyA) * 0.07;
   island.classList.toggle('sky', skyA > 0.4);
   paintSeek();
-  if (cur === 'media' && playing && t - lastLyrSyncT > 55) { lastLyrSyncT = t; syncLyricLine(false); }
+  if (cur === 'media' && playing && t - lastLyrSyncT > 48) { lastLyrSyncT = t; syncLyricLine(false); }
   const hasGlass = glassActive();
   const glAwake = hasGlass && (playing || t < glActiveUntil || hasTopFx || st.pillDrag || mergePullActive);
-  if (!playing && energy < 0.004 && !hasTopFx && !glAwake) {
+  const batAwake = lookNow === 'batman' && (playing || t < glActiveUntil || hasTopFx || st.pillDrag);
+  if (!playing && energy < 0.004 && !hasTopFx && !glAwake && !batAwake) {
     if (skyA < 0.01) {
       if (idleFrames++ === 2) { drawAura(t, 0, false); drawGlassGL(t, 0.016); if (!lastTopCleared) { fxTopG.clearRect(0, 0, FX_W, FX_H); lastTopCleared = true; } glow.style.opacity = 0; skyG.clearRect(0, 0, SKY_W, SKY_H); barsG.clearRect(0, 0, barsC.width, barsC.height); }
       lastT = t;
-      return;
+      return 200;
     }
-    if (st.tucked) { drawAura(t, 0, false); drawGlassGL(t, 0); return; }
-    if (t - lastPaint < (aura ? 28 : 50)) return;
+    if (st.tucked) { drawAura(t, 0, false); drawGlassGL(t, 0); return 160; }
+    const gap = (aura ? 24 : 50) - (t - lastPaint);
+    if (gap > 0) return Math.max(4, gap);
   }
   idleFrames = 0; lastTopCleared = false;
   const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t; lastPaint = t;
@@ -2510,7 +2728,7 @@ function frame(t) {
     glow.style.opacity = playing && st.react && (!aura || aura === 'lava') ? (skyA * clamp(0.1 + bass * 0.34, 0, 0.42)).toFixed(3) : 0;
     glow.style.transform = `scale(${(1 + bass * 0.1).toFixed(3)}, ${(1 + bass * 0.45).toFixed(3)})`;
   }
-  if (playing && st.react && cur === 'idle' && st.face === 'eyes') {
+  if (playing && st.react && cur === 'idle' && (st.face === 'eyes' || st.skin === 'batman')) {
     face.style.setProperty('--es', (1 + bass * 0.11).toFixed(3));
   } else {
     face.style.setProperty('--es', '1');
@@ -2534,6 +2752,7 @@ function frame(t) {
       barsG.beginPath(); barsG.roundRect(x0 + i * (bw + gap), (h - bh) / 2, bw, bh, 3); barsG.fill();
     }
   }
+  return 0;
 }
 requestAnimationFrame(frame);
 
@@ -2627,7 +2846,7 @@ function tick(forceDate) {
     lastTickMin = hm;
     $('#t-time').textContent = hm;
   }
-  views.idle.classList.toggle('faceon', st.face === 'eyes' && !timer.running);
+  views.idle.classList.toggle('faceon', (st.face === 'eyes' || st.skin === 'batman') && !timer.running);
   const dayKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}-${st.calendar}`;
   if (dayKey !== lastTickDay || forceDate) {
     lastTickDay = dayKey;
@@ -2675,7 +2894,12 @@ if (navigator.getBattery) {
 $$('[data-act]').forEach((b) => b.addEventListener('click', async () => {
   const a = b.dataset.act;
   if (a === 'inbox') { setStack(!(st.stackOpen && st.stackKind === 'notifs'), 'notifs'); return; }
-  if (a === 'shelf') { setStack(!(st.stackOpen && st.stackKind === 'files'), 'files'); return; }
+  if (a === 'shelf') {
+    if (st.heldHidden) { st.heldHidden = false; setStack(false); st.manual = null; render(); return; }
+    setStack(!(st.stackOpen && st.stackKind === 'files'), 'files'); return;
+  }
+  if (a === 'mon') { setStack(!(st.stackOpen && st.stackKind === 'mon'), 'mon'); return; }
+  if (a === 'beam') { setStack(!(st.stackOpen && st.stackKind === 'beam'), 'beam'); return; }
   if (a === 'timer') { setStack(false); st.manual = 'timer'; render(); return; }
   if (a === 'settings') { setStack(!(st.stackOpen && st.stackKind === 'settings'), 'settings'); return; }
   if (a === 'notes') { if (st.stackOpen && st.stackKind === 'notes') setStack(false); else quickNote(); return; }
@@ -3281,6 +3505,206 @@ function renderVault() {
   });
 }
 
+// ------------------------------------------------------------ beam: files to and from a phone on the same Wi-Fi
+const beam = { info: null, peer: false, jobs: [], fresh: false, doneUntil: 0, doneOk: true };
+const beamDot = document.createElement('i'); beamDot.className = 'badge dot';
+const tBeamBtn = $('#t-beam');
+if (tBeamBtn) tBeamBtn.appendChild(beamDot);
+function beamLink(on) {
+  beam.peer = on;
+  beamDot.classList.toggle('on', on);
+  if (tBeamBtn) tBeamBtn.title = on ? 'Phone connected — click to open' : 'Send to phone / get from phone';
+}
+let beamTry = 0;
+function beamOpen() {
+  beam.info = null; beam.fresh = true; beam.doneUntil = 0;
+  const mine = ++beamTry;
+  setTimeout(() => {
+    if (mine === beamTry && !beam.info && st.stackOpen && st.stackKind === 'beam') { beam.info = { ok: false, why: 'This is taking too long', retry: true }; renderStack(); }
+  }, 5000);
+  window.qazi.beamStart().then((r) => {
+    if (mine !== beamTry) return;
+    beam.info = r;
+    if (!r.kept) { beam.jobs = []; beamLink(false); } else beamLink(!!r.peer);
+    if (st.stackOpen && st.stackKind === 'beam') renderStack();
+  });
+}
+function beamClose() { window.qazi.beamStop(false).then((stays) => { if (!stays) beamLink(false); }); }
+function drawQr(cv, qr, slowly) {
+  const n = qr.n, px = cv.width, q = 4, m = px / (n + q * 2), g = cv.getContext('2d'), t0 = performance.now() - (slowly ? 0 : 5000);
+  const step = (now) => {
+    const k = clamp((now - t0) / 380, 0, 1);
+    g.clearRect(0, 0, px, px); g.fillStyle = '#000';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (qr.cells[r * n + c] !== '1') continue;
+      const d = clamp(k * 2.4 - Math.hypot(r - n / 2, c - n / 2) / n * 1.6, 0, 1);
+      if (d <= 0) continue;
+      const s = m * d, x = (c + q) * m + (m - s) / 2, y = (r + q) * m + (m - s) / 2;
+      g.fillRect(Math.floor(x), Math.floor(y), Math.ceil(s) + (d === 1 ? 0.4 : 0), Math.ceil(s) + (d === 1 ? 0.4 : 0));
+    }
+    if (k < 1 && cv.isConnected) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+const beamNow = () => {
+  for (let i = beam.jobs.length - 1; i >= 0; i--) {
+    const j = beam.jobs[i];
+    if (!j.done && Date.now() - j.at > 45000) { j.done = true; j.ok = false; }
+    if (!j.done) return j;
+  }
+  return null;
+};
+function beamPaint() {
+  const card = $('.beam-card'); if (!card || !card.querySelector('.tank')) return;
+  const j = beamNow(), done = !j && Date.now() < beam.doneUntil;
+  card.classList.toggle('busy', !!j); card.classList.toggle('done', done); card.classList.toggle('failed', done && !beam.doneOk);
+  card.dataset.dir = j ? j.dir : '';
+  const more = beam.jobs.filter((x) => !x.done).length - 1;
+  if (j) {
+    card.querySelector('.liq').style.height = (10 + j.p * 90).toFixed(1) + '%';
+    card.querySelector('.pct').textContent = Math.round(j.p * 100) + '%';
+    card.querySelector('.tank .nm').textContent = j.name + (more > 0 ? '  +' + more : '');
+    card.querySelector('.beam-side b').textContent = j.dir === 'in' ? 'Receiving from your phone' : 'Sending to your phone';
+  } else if (done) {
+    card.querySelector('.liq').style.height = '100%';
+    card.querySelector('.beam-side b').textContent = beam.doneOk ? 'Done' : 'Stopped halfway';
+  } else card.querySelector('.beam-side b').textContent = beam.peer ? 'Phone connected' : 'Scan with your phone';
+}
+function renderBeam() {
+  $('#stack-clear').classList.add('hidden');
+  const card = document.createElement('div'); card.className = 'beam-card' + (beam.fresh ? ' fresh' : '');
+  const r = beam.info;
+  if (!r) { card.classList.add('wait'); card.innerHTML = '<span class="dim">Opening…</span>'; }
+  else if (!r.ok) {
+    card.classList.add('wait'); const e = document.createElement('span'); e.className = 'dim'; e.textContent = r.why || 'Could not start'; card.appendChild(e);
+    const again = document.createElement('button'); again.className = 'go'; again.textContent = 'Try again'; again.addEventListener('click', () => { beamOpen(); renderStack(); }); card.appendChild(again);
+  }
+  else {
+    const box = document.createElement('div'); box.className = 'qrbox';
+    const cv = document.createElement('canvas'); cv.width = cv.height = 336; cv.className = 'qr';
+    const tank = document.createElement('div'); tank.className = 'tank';
+    tank.innerHTML = '<i class="liq"></i><i class="chip"></i><div class="tank-info"><b class="pct"></b><span class="nm" dir="auto"></span></div><div class="tick">' + svg('check') + '</div><div class="cross">' + svg('close') + '</div>';
+    box.append(cv, tank);
+    const side = document.createElement('div'); side.className = 'beam-side';
+    const h = document.createElement('b'); h.textContent = beam.peer ? 'Phone connected' : 'Scan with your phone';
+    const d = document.createElement('span'); d.className = 'dim'; d.textContent = beam.peer ? 'Pick files on the phone, or drop files on the pill to send them' : 'Same Wi-Fi, nothing to install. Send files either way, and text too';
+    side.append(h, d);
+    const past = beam.jobs.filter((j) => j.done).slice(-3).reverse();
+    if (past.length) {
+      d.remove();
+      const log = document.createElement('div'); log.className = 'beam-log';
+      past.forEach((j) => {
+        const li = document.createElement('div'); li.className = j.ok ? '' : 'bad'; li.title = j.name + (j.ok ? (j.dir === 'in' ? ' — received' : ' — sent') : ' — stopped');
+        li.innerHTML = svg(j.dir === 'in' ? 'download' : 'phone'); const n = document.createElement('span'); n.textContent = j.name; n.dir = 'auto'; li.appendChild(n);
+        if (j.dir === 'in' && j.ok) { li.classList.add('can'); li.addEventListener('click', () => setStack(true, 'files')); }
+        log.appendChild(li);
+      });
+      side.appendChild(log);
+    }
+    const link = document.createElement('button'); link.className = 'go icon'; link.title = 'Copy the link (to open it on the phone by hand)'; link.innerHTML = svg('link');
+    link.addEventListener('click', () => { window.qazi.copy(r.url); link.innerHTML = svg('check'); setTimeout(() => { link.innerHTML = svg('link'); }, 1400); });
+    const x = document.createElement('button'); x.className = 'go'; x.textContent = beam.peer ? 'Hide' : 'Close'; x.title = beam.peer ? 'The phone stays connected' : ''; x.addEventListener('click', () => setStack(false));
+    const acts = document.createElement('div'); acts.className = 'beam-acts'; acts.append(link, x);
+    if (beam.peer) {
+      const off = document.createElement('button'); off.className = 'go off'; off.textContent = 'Disconnect';
+      off.addEventListener('click', () => { window.qazi.beamStop(true); beamLink(false); setStack(false); });
+      acts.appendChild(off);
+    }
+    side.appendChild(acts); card.append(box, side);
+    drawQr(cv, r.qr, beam.fresh);
+    if (beam.peer) card.classList.add('peer');
+  }
+  if (r) beam.fresh = false;
+  stackList.appendChild(card);
+  beamPaint();
+}
+window.qazi.onBeam((m) => {
+  const open = st.stackOpen && st.stackKind === 'beam';
+  if (m.t === 'peer') { if (!beam.peer) { beamLink(true); emote('happy', 1200); if (open) renderStack(); else showHud('phone', 'Phone connected', '', 1800, 'green'); } return; }
+  if (m.t === 'left') { if (beam.peer) { beamLink(false); if (open) renderStack(); } return; }
+  if (m.t === 'closed' && (!beam.info || (beam.info.id && m.id && beam.info.id !== m.id))) return;
+  if (m.t === 'closed') { const was = beam.peer; beamLink(false); beam.info = null; if (open) setStack(false); else if (was) showHud('phone', 'Phone disconnected', '', 1800, 'faded'); return; }
+  if (m.t === 'text') { st.muteClipUntil = Date.now() + 1500; showHud('phone', 'From your phone', String(m.text).replace(/\s+/g, ' ') + ' · copied', 3200, 'green pop'); return; }
+  let j = beam.jobs.find((x) => !x.done && x.dir === m.dir && x.name === m.name);
+  if (!j) { j = { name: m.name, dir: m.dir, p: 0, done: false, ok: false, at: Date.now() }; beam.jobs.push(j); if (beam.jobs.length > 30) beam.jobs.shift(); }
+  j.at = Date.now();
+  if (m.t === 'progress') j.p = clamp(m.p, 0, 1);
+  if (m.t === 'done') {
+    j.done = true; j.ok = !!m.ok; beam.doneUntil = Date.now() + 1300; beam.doneOk = j.ok;
+    if (m.ok && !open) { showHud(m.dir === 'in' ? 'download' : 'phone', m.dir === 'in' ? 'From your phone' : 'Sent to your phone', m.name, 2600, 'green pop'); }
+    if (m.ok) emote('happy', 1000);
+    if (open) { renderStack(); setTimeout(() => { if (st.stackOpen && st.stackKind === 'beam') beamPaint(); }, 1350); }
+    return;
+  }
+  if (open) beamPaint();
+  else if (!st.typing) showHud(m.dir === 'in' ? 'download' : 'phone', Math.round(j.p * 100) + '%', m.name, 900, 'faded');
+});
+
+// ------------------------------------------------------------ system monitor: liquid gauges under the pill
+const mon = { last: null, down: [], up: [], top: 256 * 1024, gpu: undefined };
+const speedText = (b) => b >= 1048576 ? (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + ' MB/s' : b >= 1024 ? Math.round(b / 1024) + ' KB/s' : Math.round(b) + ' B/s';
+function renderMon() {
+  $('#stack-clear').classList.add('hidden');
+  const card = document.createElement('div'); card.className = 'mon-card';
+  const tiles = [['cpu', 'Processor'], ['mem', 'Memory'], ['disk', 'Drive ' + ((mon.last && mon.last.diskName) || 'C:')], ['net', 'Network']];
+  if (mon.gpu !== false) tiles.push(['gpu', 'Graphics'], ['temp', 'Graphics heat']);
+  card.classList.toggle('four', tiles.length === 4);
+  for (const [id, label] of tiles) {
+    const g = document.createElement('div'); g.className = 'gauge'; g.dataset.id = id;
+    g.innerHTML = '<i class="liq"></i>' + (id === 'net' ? '<canvas class="spark" width="236" height="104"></canvas>' : '') + '<div class="gv"><b>–</b><span></span></div><em>' + label + '</em>';
+    card.appendChild(g);
+  }
+  stackList.appendChild(card);
+  if (mon.last) paintMon(mon.last);
+}
+function niceTop(v) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1)))); const f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
+function drawSpark(cv) {
+  if (!cv) return;
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, n = 60;
+  const peak = Math.max(64 * 1024, ...mon.down, ...mon.up), want = niceTop(peak * 1.15);
+  if (want > mon.top || want < mon.top / 4) mon.top = want;
+  g.clearRect(0, 0, W, H);
+  const cs = getComputedStyle(document.documentElement), c1 = cs.getPropertyValue('--c1').trim() || '#33199a', c3 = cs.getPropertyValue('--c3').trim() || '#7a55f0';
+  const path = (arr) => { g.beginPath(); arr.forEach((v, i) => { const x = W - (arr.length - 1 - i) * (W / (n - 1)), y = H - 4 - clamp(v / mon.top, 0, 1) * (H - 14); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); };
+  if (mon.down.length > 1) {
+    path(mon.down); g.lineTo(W, H); g.lineTo(W - (mon.down.length - 1) * (W / (n - 1)), H); g.closePath();
+    const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, c3); gr.addColorStop(1, c1);
+    g.globalAlpha = 0.85; g.fillStyle = gr; g.fill(); g.globalAlpha = 1;
+    path(mon.down); g.strokeStyle = '#fff'; g.lineWidth = 2; g.lineJoin = 'round'; g.globalAlpha = 0.9; g.stroke();
+    path(mon.up); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.setLineDash([4, 5]); g.globalAlpha = 0.55; g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  }
+}
+function paintMon(m) {
+  if (m !== mon.last) { mon.down.push(m.down); mon.up.push(m.up); if (mon.down.length > 60) { mon.down.shift(); mon.up.shift(); } }
+  mon.last = m;
+  const has = m.gpu !== null && m.gpu !== undefined;
+  if (mon.gpu !== has) { mon.gpu = has; if (st.stackOpen && st.stackKind === 'mon') { renderStack(); return; } }
+  const card = $('.mon-card'); if (!card) return;
+  const set = (id, level, big, small, hot) => {
+    const g = card.querySelector(`[data-id="${id}"]`); if (!g) return;
+    if (level !== null) g.querySelector('.liq').style.height = (6 + clamp(level, 0, 1) * 94).toFixed(1) + '%';
+    g.querySelector('b').textContent = big; g.querySelector('span').textContent = small;
+    g.classList.toggle('hot', !!hot);
+  };
+  set('cpu', m.cpu, Math.round(m.cpu * 100) + '%', '', m.cpu > 0.85);
+  set('mem', m.mem, Math.round(m.mem * 100) + '%', m.memUsed.toFixed(1) + ' of ' + Math.round(m.memTotal) + ' GB', m.mem > 0.9);
+  set('net', null, '↓ ' + speedText(m.down), '↑ ' + speedText(m.up), false);
+  if (m.disk !== null && m.disk !== undefined) set('disk', m.disk, Math.round(m.disk * 100) + '%', Math.round(m.diskTotal - m.diskUsed) + ' GB free', m.disk > 0.92);
+  if (has) {
+    set('gpu', m.gpu, Math.round(m.gpu * 100) + '%', '', m.gpu > 0.9);
+    const t = m.gpuTemp; if (t !== null && t !== undefined) set('temp', (t - 30) / 60, t + '°', t >= 85 ? 'hot' : t >= 70 ? 'warm' : 'cool', t >= 85);
+  }
+  drawSpark(card.querySelector('.spark'));
+}
+window.qazi.onMon(paintMon);
+
+let flowT = 0;
+window.qazi.onDownloading((d) => {
+  if (st.typing || st.notif) return;
+  showHud('download', d.have + ' · ' + d.speed, d.name, 1600, 'faded');
+  island.classList.add('flow'); clearTimeout(flowT); flowT = setTimeout(() => island.classList.remove('flow'), 1700);
+});
+
 // ------------------------------------------------------------ Speedo VPN, driven from the pill
 // Shows up only when Speedo is running and offers its control pipe: one switch to connect, one for its
 // firewall, and the list of locations (click one to move there).
@@ -3340,127 +3764,163 @@ function renderSpeedo() {
   });
 }
 
-// ------------------------------------------------------------ settings, as rows under the pill
-const SETTINGS_UI = [
-  ['button', 'tour', 'What Peeky can do', 'Show me'],
-  ['toggle', 'autoStart', 'Start with Windows'],
-  ['toggle', 'autoUpdate', 'Update automatically'],
-  ['seg', 'face', 'Resting pill shows', [['eyes', 'Eyes'], ['clock', 'Clock']]],
-  ['seg', 'calendar', 'Date', [['gregorian', 'Greg.'], ['shamsi', 'Shamsi'], ['shamsi-fa', 'شمسی'], ['both', 'Both']]],
-  ['toggle', 'autoHide', 'Hide while a window is underneath'],
-  ['toggle', 'hideVideo', 'Stay out of the way for videos'],
-  ['toggle', 'dualMonitors', 'Show on both monitors'],
-  ['toggle', 'secondaryAlwaysOpen', 'Keep open on 2nd monitor'],
-  ['toggle', 'soundFx', 'Sound effects'],
-  ['toggle', 'liquidGlass', 'Optical Liquid Glass lens refraction'],
-  ['toggle', 'chameleonGlass', 'Adaptive chameleon glass tint'],
-  ['toggle', 'gameStealth', 'Smart fullscreen game stealth (Ctrl+Alt+G peek)'],
-  ['toggle', 'agentPulse', 'Antigravity Agent pulse'],
-  ['toggle', 'watchdogAlerts', 'Heavy render / build completion alerts'],
-  ['toggle', 'persianHotkeys', 'Ctrl+Alt+F layout rescue · Ctrl+Alt+Z ZWNJ polish'],
-  ['swatch', 'skin', 'Theme', ['black', 'liquid', 'nebula', 'crystal', 'ember', 'reactor', 'venom']],        // cloud, water, lava and ice are parked until they are finished
-  ['toggle', 'musicReact', 'Theme reacts to music'],
-  ['toggle', 'visuals', 'Night sky with music (black theme)'],
-  ['step', 'notifSeconds', 'Notification stays for', 2, 10, 's'],
-  ['button', 'dnd', "Hide Windows' own banners", 'Open'],
-  ['toggle', 'copyPreview', 'Show what was copied'],
-  ['toggle', 'clipHistory', 'Clipboard history'],
-  ['toggle', 'deviceAlerts', 'Charger and Bluetooth'],
-  ['toggle', 'downloadAlerts', 'Finished downloads'],
-  ['toggle', 'shelf', 'File shelf'],
-  ['toggle', 'netAlerts', 'Internet and VPN changes'],
-  ['toggle', 'sensorDot', 'Microphone / camera in use'],
-  ['toggle', 'smartCopy', 'Smart copy: links, sums, dates'],
-  ['toggle', 'noteHotkey', 'Ctrl+Alt+N note · Ctrl+Alt+T text grab'],
+// ------------------------------------------------------------ settings, as a clean 5-tab card under the pill
+const SETTINGS = {
+  autoStart: ['toggle', 'Start with Windows'],
+  autoUpdate: ['toggle', 'Update automatically', 'Installs when you step away'],
+  noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt+N note · Ctrl+Alt+T text grab'],
+  soundFx: ['toggle', 'Sound effects', 'Soft tactile tones & drops'],
+  tour: ['button', 'What Peeky can do', '', 'Show me'],
+  skin: ['swatch', 'Theme', '', ['black', 'liquid', 'batman', 'nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon']],
+  liquidGlass: ['toggle', 'WebGL2 Liquid Glass', 'Optical specular refraction inside pill'],
+  chameleonGlass: ['toggle', 'Adaptive chameleon tint', 'Matches bright/dark apps underneath'],
+  musicReact: ['toggle', 'Theme moves with music'],
+  visuals: ['toggle', 'Night sky with music', 'On the black theme'],
+  lyrics: ['toggle', 'Always-on kinetic lyrics', 'Word-by-word phrases on the player'],
+  face: ['seg', 'Resting pill shows', '', [['eyes', 'Eyes'], ['clock', 'Clock']]],
+  calendar: ['seg', 'Date', '', [['gregorian', 'Greg.'], ['shamsi', 'Shamsi'], ['shamsi-fa', 'شمسی'], ['both', 'Both']]],
+  autoHide: ['toggle', 'Hide over windows', 'Tucks away while a window is underneath'],
+  hideVideo: ['toggle', 'Stay out of videos', 'No player or alerts over a film or game'],
+  dualMonitors: ['toggle', 'Show on both monitors', 'Mirrors & enables slingshot merge'],
+  secondaryAlwaysOpen: ['toggle', 'Keep 2nd pill awake', 'Always open on secondary monitor'],
+  gameStealth: ['toggle', 'Fullscreen game stealth', 'Ctrl+Alt+G compact GPU telemetry bar'],
+  notifSeconds: ['step', 'A notification stays for', '', 2, 10, 's'],
+  dnd: ['button', "Windows' own banners", 'Turn them off so they do not show twice', 'Open'],
+  deviceAlerts: ['toggle', 'Charger and Bluetooth'],
+  downloadAlerts: ['toggle', 'Downloads', 'Progress and finished files'],
+  netAlerts: ['toggle', 'Internet and VPN changes'],
+  sensorDot: ['toggle', 'Microphone or camera in use'],
+  copyPreview: ['toggle', 'Show what was copied'],
+  agentPulse: ['toggle', 'Antigravity Agent pulse', 'Live pulse & completion chime'],
+  watchdogAlerts: ['toggle', 'Render & cache watchdog', 'GPU/VRAM heat & heavy cache alerts'],
+  shelf: ['toggle', 'File shelf', 'Drop files on the pill to hold them'],
+  clipHistory: ['toggle', 'Clipboard history'],
+  smartCopy: ['toggle', 'Smart copy', 'Links, sums and dates become one click'],
+  persianHotkeys: ['toggle', 'Persian keyboard rescue', 'Ctrl+Alt+F En↔Fa · Ctrl+Alt+Z ZWNJ'],
+  beamDir: ['button', 'Files from your phone go to', '', ''],
+  audioOut: ['button', 'Audio output device', 'Cycle Headphones ⇄ Speakers', 'Switch'],
+};
+const SETTINGS_TABS = [
+  ['general', 'gear', 'General', ['autoStart', 'autoUpdate', 'noteHotkey', 'soundFx', 'tour']],
+  ['look', 'drop', 'Look', ['skin', 'liquidGlass', 'chameleonGlass', 'musicReact', 'visuals', 'lyrics', 'face', 'calendar']],
+  ['pill', 'eye', 'Behaviour', ['autoHide', 'hideVideo', 'dualMonitors', 'secondaryAlwaysOpen', 'gameStealth', 'notifSeconds', 'dnd']],
+  ['alerts', 'bell', 'Alerts', ['deviceAlerts', 'downloadAlerts', 'netAlerts', 'sensorDot', 'copyPreview', 'agentPulse', 'watchdogAlerts']],
+  ['tools', 'tray', 'Tools', ['shelf', 'clipHistory', 'smartCopy', 'persianHotkeys', 'beamDir', 'audioOut']],
 ];
+let setTab = 'general';
+function settingControl(key, s) {
+  const [type, , , a, b, unit] = SETTINGS[key];
+  if (type === 'toggle') {
+    const on = key === 'autoStart' ? !!s.autoStartOn : key === 'dualMonitors' ? !!s.dualMonitors : s[key] !== false;
+    const sw = document.createElement('button'); sw.className = 'sw' + (on ? ' on' : '');
+    sw.addEventListener('click', () => { sw.classList.toggle('on'); window.qazi.setSetting(key, !on); });
+    return sw;
+  }
+  if (type === 'seg') {
+    const seg = document.createElement('div'); seg.className = 'seg';
+    for (const [val, text] of a) {
+      const bt = document.createElement('button'); bt.textContent = text; if ((s[key] || a[0][0]) === val) bt.className = 'on';
+      bt.addEventListener('click', () => window.qazi.setSetting(key, val));
+      seg.appendChild(bt);
+    }
+    return seg;
+  }
+  if (type === 'swatch') {
+    const now = s[key] || a[0], box = document.createElement('div'); box.className = 'sws';
+    for (const val of a) {
+      const bt = document.createElement('button'); bt.className = 'sw-' + val + (val === now ? ' on' : '');
+      bt.title = val === 'black' ? 'Plain black' : THEMES[val] ? THEMES[val].name : val;
+      bt.addEventListener('click', () => window.qazi.setSetting(key, val));
+      box.appendChild(bt);
+    }
+    return box;
+  }
+  if (type === 'step') {
+    const cur = clamp(Number(s[key]) || a, a, b), box = document.createElement('div'); box.className = 'stepper';
+    const mk = (icon, d) => { const bt = document.createElement('button'); bt.className = 'ib small'; bt.innerHTML = svg(icon); bt.addEventListener('click', () => window.qazi.setSetting(key, clamp(cur + d, a, b))); return bt; };
+    const num = document.createElement('span'); num.className = 'num'; num.textContent = cur + unit;
+    box.append(mk('minus', -1), num, mk('plus', 1));
+    return box;
+  }
+  const bt = document.createElement('button'); bt.className = 'go'; bt.textContent = a;
+  if (key === 'beamDir') {
+    const dir = String(s.beamDir || '');
+    bt.textContent = dir ? dir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() : 'Ask the first time';
+    bt.title = dir || 'The first file from the phone asks where to save';
+    bt.classList.add('path');
+  } else if (key === 'audioOut') {
+    const curDev = st.outputs && st.outputs.find((d) => d.isDefault);
+    bt.textContent = curDev ? curDev.name : 'Switch';
+    bt.title = curDev ? `${curDev.name} — click to switch output` : 'Cycle audio output device';
+    bt.classList.add('path');
+  }
+  bt.addEventListener('click', () => {
+    if (key === 'tour') setStack(true, 'tour');
+    else if (key === 'beamDir') window.qazi.beamPickDir();
+    else if (key === 'audioOut') {
+      sfx.tick();
+      window.qazi.audioCycleOutput().then((res) => { if (res && res.devices) { st.outputs = res.devices; paintVolDev(); renderStack(); } });
+    } else window.qazi.action(key);
+  });
+  return bt;
+}
 function renderSettings() {
   $('#stack-clear').classList.add('hidden');
   const s = st.settings || {};
-  if (st.update) {       // a downloaded update is the first thing here, where it can be seen
-    const row = document.createElement('div'); row.className = 'row set sp upd';
-    const ic = document.createElement('div'); ic.className = 'ic plain'; ic.innerHTML = svg('download');
-    const l = document.createElement('span'); l.className = 'lbl';
+  const card = document.createElement('div'); card.className = 'set-card';
+  const tabs = document.createElement('div'); tabs.className = 'set-tabs';
+  for (const [id, icon, name] of SETTINGS_TABS) {
+    const t = document.createElement('button'); t.className = id === setTab ? 'on' : ''; t.innerHTML = svg(icon); t.appendChild(document.createTextNode(name));
+    t.addEventListener('click', () => { setTab = id; renderStack(); });
+    tabs.appendChild(t);
+  }
+  const ver = document.createElement('span'); ver.className = 'set-ver'; ver.textContent = (s.appName || 'Peeky') + ' ' + (s.version || '');
+  tabs.appendChild(ver);
+  const pane = document.createElement('div'); pane.className = 'set-pane';
+  if (st.update) {
+    const up = document.createElement('div'); up.className = 'set-upd';
+    const l = document.createElement('div'); l.className = 'lbl';
     const b = document.createElement('b'); b.textContent = 'Version ' + st.update + ' is ready';
-    const d = document.createElement('span'); d.className = 'dim';
-    d.textContent = s.autoUpdate !== false ? 'Installs by itself when you step away' : 'Takes a few seconds, then Peeky is back';
+    const d = document.createElement('span'); d.textContent = s.autoUpdate !== false ? 'Installs by itself when you step away' : 'Takes a few seconds, then Peeky is back';
     l.append(b, d);
     const go = document.createElement('button'); go.className = 'go solid'; go.textContent = 'Install now';
     go.addEventListener('click', () => { go.textContent = 'Installing…'; window.qazi.updateInstall(); });
-    row.append(ic, l, go);
-    stackList.appendChild(row);
+    up.append(l, go); pane.appendChild(up);
   }
-  if (st.outputs.length >= 2) {
-    const curDev = st.outputs.find((d) => d.isDefault) || st.outputs[0];
-    const row = document.createElement('div'); row.className = 'row set sp';
-    const ic = document.createElement('div'); ic.className = 'ic plain'; ic.innerHTML = svg(curDev && curDev.kind === 'headphones' ? 'headphones' : 'speaker');
-    const l = document.createElement('span'); l.className = 'lbl';
-    const b = document.createElement('b'); b.textContent = curDev ? curDev.name : 'Audio output';
-    const d = document.createElement('span'); d.className = 'dim'; d.textContent = 'Default playback device';
-    l.append(b, d);
-    const sw = document.createElement('button'); sw.className = 'go'; sw.textContent = 'Switch';
-    sw.addEventListener('click', () => {
-      sfx.tick();
-      window.qazi.audioCycleOutput().then((res) => { if (res && res.devices) { st.outputs = res.devices; paintVolDev(); renderStack(); } });
+  const tab = SETTINGS_TABS.find((t) => t[0] === setTab) || SETTINGS_TABS[0];
+  for (const key of tab[3]) {
+    const [type, label, hint] = SETTINGS[key];
+    const row = document.createElement('div'); row.className = 'srow' + (type === 'swatch' ? ' tall' : '');
+    const l = document.createElement('div'); l.className = 'lbl';
+    const b = document.createElement('b'); b.textContent = label; l.appendChild(b);
+    const sub = type === 'swatch' ? ((s[key] || 'black') === 'black' ? 'Black' : THEMES[s[key]] ? THEMES[s[key]].name : '') : hint;
+    if (sub) { const h = document.createElement('span'); h.textContent = sub; l.appendChild(h); }
+    row.append(l, settingControl(key, s));
+    pane.appendChild(row);
+  }
+  if (setTab === 'general' && !st.update) {
+    const row = document.createElement('div'); row.className = 'srow';
+    const l = document.createElement('div'); l.className = 'lbl'; const b = document.createElement('b'); b.textContent = 'Updates'; l.appendChild(b);
+    const h = document.createElement('span'); h.textContent = 'You have ' + (s.version || ''); l.appendChild(h);
+    const up = document.createElement('button'); up.className = 'go'; up.textContent = 'Check now';
+    up.addEventListener('click', async () => {
+      up.textContent = 'Checking…';
+      const r = await window.qazi.updateCheck();
+      if (r.startsWith('ready')) { st.update = r.slice(6); gearBadge.classList.add('on'); renderStack(); return; }
+      up.textContent = r === 'none' ? 'Up to date' : 'Could not check';
     });
-    row.append(ic, l, sw);
-    stackList.appendChild(row);
+    row.append(l, up); pane.appendChild(row);
   }
-  SETTINGS_UI.forEach(([type, key, label, a, b, unit], i) => {
-    const row = document.createElement('div'); row.className = 'row set'; row.style.setProperty('--i', Math.min(i, 6));
-    const l = document.createElement('span'); l.className = 'lbl'; l.textContent = label; row.appendChild(l);
-    if (type === 'toggle') {
-      const on = key === 'autoStart' ? !!s.autoStartOn : s[key] !== false;
-      const sw = document.createElement('button'); sw.className = 'sw' + (on ? ' on' : '');
-      sw.addEventListener('click', () => { sw.classList.toggle('on'); window.qazi.setSetting(key, !on); });
-      row.appendChild(sw);
-    } else if (type === 'seg') {
-      const seg = document.createElement('div'); seg.className = 'seg';
-      for (const [val, text] of a) {
-        const bt = document.createElement('button'); bt.textContent = text; if ((s[key] || a[0][0]) === val) bt.className = 'on';
-        bt.addEventListener('click', () => window.qazi.setSetting(key, val));
-        seg.appendChild(bt);
-      }
-      row.appendChild(seg);
-    } else if (type === 'swatch') {
-      const now = s[key] || a[0];
-      const name = document.createElement('span'); name.className = 'dim swn'; name.textContent = now === 'sky' ? 'Cover colours' : now === 'black' ? 'Black' : (THEMES[now] ? THEMES[now].name : 'Black');
-      const box = document.createElement('div'); box.className = 'sws';
-      for (const val of a) {
-        const bt = document.createElement('button'); bt.className = 'sw-' + val + (val === now ? ' on' : '');
-        bt.title = val === 'sky' ? 'Violet night sky' : val === 'black' ? 'Plain black' : (THEMES[val] ? THEMES[val].name : val);
-        bt.addEventListener('click', () => window.qazi.setSetting(key, val));
-        box.appendChild(bt);
-      }
-      row.append(name, box);
-    } else if (type === 'step') {
-      const cur = clamp(Number(s[key]) || a, a, b);
-      const mk = (icon, d) => { const bt = document.createElement('button'); bt.className = 'ib small'; bt.innerHTML = svg(icon); bt.addEventListener('click', () => window.qazi.setSetting(key, clamp(cur + d, a, b))); return bt; };
-      const num = document.createElement('span'); num.className = 'num'; num.textContent = cur + unit;
-      row.append(mk('minus', -1), num, mk('plus', 1));
-    } else if (type === 'button') {
-      const bt = document.createElement('button'); bt.className = 'go'; bt.textContent = a; bt.addEventListener('click', () => { if (key === 'tour') setStack(true, 'tour'); else window.qazi.action(key); });
-      row.appendChild(bt);
-    }
-    stackList.appendChild(row);
-  });
-  const info = document.createElement('div'); info.className = 'row set info';
-  info.textContent = (s.appName || 'Peeky') + ' ' + (s.version || '');
-  const up = document.createElement('button'); up.className = 'go'; up.textContent = st.update ? 'Install ' + st.update : 'Check for updates';
-  up.addEventListener('click', async () => {
-    if (st.update) { window.qazi.updateInstall(); return; }
-    up.textContent = 'Checking…';
-    const r = await window.qazi.updateCheck();
-    if (r.startsWith('ready')) { st.update = r.slice(6); gearBadge.classList.add('on'); renderStack(); return; }
-    else up.textContent = r === 'none' ? 'Up to date' : 'Could not check';
-  });
-  info.appendChild(up);
-  stackList.appendChild(info);
+  card.append(tabs, pane);
+  stackList.appendChild(card);
 }
 // What Peeky can do: one row per feature, under the pill. A click on a row tries the thing itself.
 const TOUR = [
-  ['note', 'Now playing & Synced Lyrics', 'Cover, controls, glowing live lyrics & tap-to-seek karaoke'],
+  ['note', 'Now playing & Kinetic Lyrics', 'Always-on 2–4 word karaoke phrases & tap-to-seek drawer'],
+  ['phone', 'Send to phone & get back', 'Scan the QR code on the same Wi-Fi — files & clipboard either way', 'beam'],
+  ['pulse', 'System vitals at a glance', 'CPU, memory, drive, network graph, GPU load and heat', 'mon'],
   ['headphones', 'Hover Volume & Audio Switcher', 'Scroll mouse over pill for volume; click chip to swap output'],
-  ['bell', 'Notifications', 'One line on the pill. Click it to open that chat', 'inbox'],
+  ['bell', 'Notifications', 'Grouped per app on the list; click to open that chat', 'inbox'],
   ['link', 'Smart copy', 'Copy a link, a sum or a date, then click the line'],
   ['tray', 'File shelf', 'Drop files on the pill. Drag them out when you need them'],
   ['scan', 'Text grab', 'Drag a box on the screen, the text is copied', 'ocr', 'Ctrl Alt T'],
@@ -3470,7 +3930,7 @@ const TOUR = [
   ['timer', 'Timer', 'Stays in sight while it runs', 'timer'],
   ['activity', 'Watchdog & Antigravity', 'CPU/GPU thermals, heavy renders, temp purge & agent pulse', 'watchdog'],
   ['wand', 'Persian rescue & ZWNJ', 'Fix mistyped En↔Fa layout or clean half-spaces in place', 'watchdog', 'Ctrl Alt F / Z'],
-  ['gear', 'Themes and settings', 'Liquid skins, Venom, and every switch', 'settings'],
+  ['gear', 'Themes & Armored Batman', 'Liquid Glass, Armored Batman cowl/eyes, Aurora, Neon & Venom', 'settings'],
 ];
 function renderTour() {
   $('#stack-clear').classList.add('hidden');
@@ -3562,7 +4022,11 @@ const applySettings = (s) => {
   st.deviceAlerts = s.deviceAlerts !== false;
   st.shelfOn = s.shelf !== false;
   st.visuals = s.visuals !== false;
-  st.skin = ['liquid', 'nebula', 'crystal', 'ember', 'reactor', 'venom'].includes(s.skin) ? s.skin : 'black';
+  st.skin = ['liquid', 'batman', 'nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon'].includes(s.skin) ? s.skin : 'black';
+  document.body.classList.toggle('skin-neon', st.skin === 'neon');
+  document.body.classList.toggle('skin-batman', st.skin === 'batman');
+  document.body.classList.toggle('face-clock', s.face === 'clock');
+  applyPal();
   st.musicTheme = THEMES[s.musicTheme] ? s.musicTheme : 'sky';
   st.smartCopy = s.smartCopy !== false;
   st.react = s.musicReact !== false;
@@ -3573,7 +4037,11 @@ const applySettings = (s) => {
   st.chameleonGlass = s.chameleonGlass !== false;
   st.persianHotkeys = s.persianHotkeys !== false;
   st.liquidGlass = s.liquidGlass !== false;
-  st.lyricsMode = true;
+  st.lyricsMode = s.lyrics !== false;
+  if (st.lyricsMode && st.media.active && !st.media.video && (!st.lyrics.key || st.lyrics.key !== st.media.key)) {
+    resetLyrics(st.media.key, st.media.title, st.media.artist);
+    window.qazi.lyricsGet(st.media.key, st.media.title || '', st.media.artist || '', Number(st.media.dur) || 0, false);
+  }
   if (!st.chameleonGlass) { document.body.classList.remove('bright-under'); document.documentElement.style.setProperty('--ch-r', '18'); document.documentElement.style.setProperty('--ch-g', '24'); document.documentElement.style.setProperty('--ch-b', '42'); }
   if (typeof updateLyricUi === 'function') updateLyricUi();
   if (typeof glPoke === 'function') glPoke(480);

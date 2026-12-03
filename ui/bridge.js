@@ -15,6 +15,7 @@ window.qazi = {
   onCursor: on('cursor'), onHelper: on('helper'), onSettings: on('settings'), onClip: on('clip'), onDownload: on('download'),
   onShelf: on('shelf'), onShelfDragging: on('shelf-dragging'), onClips: on('clips'), onLevels: on('levels'),
   onPress: on('press'), onRelease: on('release'), onOpen: on('open'), onHotkey: on('hotkey'), onNotes: on('notes'), onVault: on('vault'), onOcr: on('ocr'), onOcrRead: on('ocr-read'), onSpeedo: on('speedo'),
+  onBeam: on('beam'), onMon: on('mon'), onDownloading: on('downloading'),
   onMonitorState: on('monitor-state'), onDragFx: on('drag-fx'), onPillLanded: on('pill-landed'), onMergePull: on('merge-pull'), onMergeComplete: on('merge-complete'),
 
   setInteractive: (v) => quiet(invoke('set_interactive', { on: !!v })),
@@ -94,6 +95,10 @@ window.qazi = {
   vaultGenerate: (len, symbols) => invoke('vault_generate', { len, symbols: !!symbols }),
   vaultSave: (site, user, pass) => invoke('vault_save', { site, user, pass }).catch(() => 0),     // the new entry's id, 0 = not saved
   vaultEdit: (id, site, user) => invoke('vault_edit', { id, site, user }).catch(() => false),
+  beamStart: () => invoke('beam_start').catch(() => ({ ok: false, why: 'Could not start' })),
+  setMon: (v) => quiet(invoke('set_mon', { on: !!v })),
+  beamPickDir: () => invoke('beam_pick_dir').catch(() => ''),
+  beamStop: (force) => invoke('beam_stop', { force: !!force }).catch(() => false),
   fgContext: () => invoke('fg_context').catch(() => ({})),
   vaultCopy: (id, what) => invoke('vault_copy', { id, what }),
   copySecret: (text) => invoke('copy_secret', { text }),

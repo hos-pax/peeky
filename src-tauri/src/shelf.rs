@@ -60,6 +60,17 @@ fn put(path: &str) -> bool {
     }
     true
 }
+/// A file that arrived some other way (from a phone) goes on the shelf.
+pub fn take(path: &str) {
+    if put(path) {
+        sys::emit("shelf", payload(&SHELF.lock().unwrap()));
+    }
+}
+/// (path, name) of everything on the shelf that still exists.
+pub fn files() -> Vec<(String, String)> {
+    prune();
+    SHELF.lock().unwrap().iter().map(|f| (f.path.clone(), f.name.clone())).collect()
+}
 pub fn add(paths: Vec<String>) -> Value {
     for p in paths {
         // what the browser engine hands over for something dragged out of an app is its own temporary copy:
@@ -310,6 +321,38 @@ fn fmt_size(n: u64) -> String {
         format!("{} KB", ((f / 1024.0).round() as u64).max(1))
     }
 }
+static GROWING: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+/// A browser's half-finished file: follow it while it grows and say how much has arrived and how fast.
+/// (Windows reports a growing file's size only now and then, so the file itself is asked twice a second. The
+/// browser does not say how big the whole download is, so there is no percentage.)
+fn watch_growth(full: PathBuf, name: String) {
+    if !GROWING.lock().unwrap().get_or_insert_with(HashSet::new).insert(full.clone()) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let shown = Path::new(&name).file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let (mut was, mut still) = (0u64, 0u32);
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            let Ok(len) = std::fs::metadata(&full).map(|m| m.len()) else { break }; // finished (renamed) or cancelled
+            if len > was {
+                if was > 0 && len > 256 * 1024 {
+                    sys::emit("downloading", json!({ "name": shown, "have": fmt_size(len), "speed": format!("{}/s", fmt_size((len - was) * 2)) }));
+                }
+                was = len;
+                still = 0;
+            } else {
+                still += 1;
+                if still > 60 {
+                    break; // paused or abandoned
+                }
+            }
+        }
+        if let Some(g) = GROWING.lock().unwrap().as_mut() {
+            g.remove(&full);
+        }
+    });
+}
 pub fn start_downloads() {
     std::thread::spawn(|| unsafe {
         let Ok(p) = SHGetKnownFolderPath(&FOLDERID_Downloads, KNOWN_FOLDER_FLAG(0), None) else { return };
@@ -334,6 +377,9 @@ pub fn start_downloads() {
                 let folder = full.parent().map(|p| p.to_path_buf()).unwrap_or_default();
                 if ext_in(&name, &TEMP_EXT) {
                     temp_at.insert(folder, Instant::now());
+                    if settings::flag("downloadAlerts") {
+                        watch_growth(full.clone(), name.clone());
+                    }
                 } else if info.Action != FILE_ACTION_MODIFIED
                     && settings::flag("downloadAlerts")
                     && temp_at.get(&folder).is_some_and(|t| t.elapsed() < Duration::from_secs(4))

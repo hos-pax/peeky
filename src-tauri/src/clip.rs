@@ -91,6 +91,12 @@ fn png_format() -> u32 {
     unsafe { RegisterClipboardFormatW(w!("PNG")) }
 }
 
+/// The newest piece of text in the history (what "the computer's clipboard" means to a phone).
+pub fn latest_text() -> Option<String> {
+    let s = STATE.lock().unwrap();
+    s.clips.iter().filter_map(|c| match &c.body { Body::Text(t) => Some((c.at, t.clone())), _ => None }).max_by_key(|x| x.0).map(|x| x.1)
+}
+
 pub fn read_text() -> Option<String> {
     let _c = Clipboard::open()?;
     if !has(CF_UNICODETEXT) {

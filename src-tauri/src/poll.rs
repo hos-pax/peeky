@@ -171,6 +171,7 @@ pub fn start() {
                 }
             }
         };
+        let mut notif_mark = (0u64, std::time::SystemTime::UNIX_EPOCH);
         loop {
             // commands: drain everything that is waiting; of several queued volume changes only the newest matters
             let mut cmds = Vec::new();
@@ -219,22 +220,24 @@ pub fn start() {
                 volume(resync, &mut last_vol);
             }
             if every("media", 500) {
-                media.poll();
+                timed("media", || media.poll());
             }
-            if every("notif", 1000) {
-                notifs.poll();
+            // Asking Windows for the whole notification list is the dearest thing this loop does, so it is asked
+            // when Windows' notification store has just been written to, and otherwise only every few seconds.
+            if every("notif", 1000) && (notif_store_changed(&mut notif_mark) || every("notif-anyway", 4000)) {
+                timed("notif", || notifs.poll());
             }
             if every("vol", 400) {
-                volume(false, &mut last_vol);
+                timed("vol", || volume(false, &mut last_vol));
             }
-            if every("telegram", 500) {
-                notifs.poll_telegram();
+            if every("telegram", 800) {
+                timed("telegram", || notifs.poll_telegram());
             }
             if every("cover", 300) {
                 for (label, ih) in hit::windows_snapshot() {
-                    let s = cover_state_for(me, ih);
+                    let s = timed("cover", || cover_state_for(me, ih));
                     if s >= 0 {
-                        let full = foreground_fullscreen_for(me, ih);
+                        let full = timed("full", || foreground_fullscreen_for(me, ih));
                         let game = full && settings::flag("gameStealth") && telemetry::classify_fullscreen_is_game(me, ih);
                         let s = s + if full { 10 } else { 0 } + if game { 100 } else { 0 };
                         let entry = cover_map.entry(label.clone()).or_insert((-1, -1));
@@ -248,27 +251,66 @@ pub fn start() {
                 }
             }
             if every("clip", 300) {
-                let n = clip::sequence();
+                let n = timed("clip", clip::sequence);
                 if n != clip_seq {
                     clip_seq = n;
                     clip::changed();
                 }
             }
             if start.elapsed() > Duration::from_secs(1) && every("ambient", 220) {
-                telemetry::tick_ambient(&mut telem);
+                timed("ambient", || telemetry::tick_ambient(&mut telem));
             }
             if start.elapsed() > Duration::from_secs(2) && every("telemetry", 1800) {
-                telemetry::tick(&mut telem);
+                timed("telemetry", || telemetry::tick(&mut telem));
             }
             if start.elapsed() > Duration::from_secs(3) && every("net", 2500) {
-                watch.poll_net();
+                timed("net", || watch.poll_net());
             }
             if start.elapsed() > Duration::from_secs(1) && every("sensors", 1500) {
-                watch.poll_sensors();
+                timed("sensors", || watch.poll_sensors());
             }
-            if start.elapsed() > Duration::from_secs(2) && every("bt", 3000) {
-                bt.poll();
+            if start.elapsed() > Duration::from_secs(2) && every("bt", 6000) {
+                timed("bt", || bt.poll());
             }
         }
     });
+}
+
+/// Developer aid (debug mode only): how much time each periodic job takes, written to the log every 15 seconds.
+static PROFILE: std::sync::Mutex<Option<(std::time::Instant, std::collections::BTreeMap<&'static str, (u128, u32)>)>> = std::sync::Mutex::new(None);
+fn timed<T>(name: &'static str, f: impl FnOnce() -> T) -> T {
+    if sys::debug_dir().is_none() {
+        return f();
+    }
+    let t = std::time::Instant::now();
+    let out = f();
+    let took = t.elapsed().as_micros();
+    let mut g = PROFILE.lock().unwrap();
+    let (since, map) = g.get_or_insert_with(|| (std::time::Instant::now(), Default::default()));
+    let e = map.entry(name).or_insert((0, 0));
+    e.0 += took;
+    e.1 += 1;
+    if since.elapsed().as_secs() >= 15 {
+        let secs = since.elapsed().as_secs_f64();
+        let line: Vec<String> = map.iter().map(|(k, (us, n))| format!("{k} {:.2}% ({n}x, {:.1}ms each)", *us as f64 / 10_000.0 / secs, *us as f64 / 1000.0 / *n as f64)).collect();
+        sys::log(&format!("profile: {}", line.join(" | ")));
+        *g = None;
+    }
+    out
+}
+
+/// Whether Windows' notification store (its database and write-ahead log) changed since the last look.
+fn notif_store_changed(mark: &mut (u64, std::time::SystemTime)) -> bool {
+    let dir = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Microsoft").join("Windows").join("Notifications");
+    let mut now = (0u64, std::time::SystemTime::UNIX_EPOCH);
+    for name in ["wpndatabase.db-wal", "wpndatabase.db"] {
+        // opening the file (rather than reading the folder's entry) gives the size and time as they are right now
+        if let Ok(m) = std::fs::File::open(dir.join(name)).and_then(|f| f.metadata()) {
+            now.0 = now.0.wrapping_mul(31).wrapping_add(m.len());
+            now.1 = now.1.max(m.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH));
+        }
+    }
+    let changed = now != *mark;
+    *mark = now;
+    changed
 }

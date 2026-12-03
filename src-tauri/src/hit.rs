@@ -653,16 +653,17 @@ pub fn start() {
         let mut tick = 0u64;
         let mut last_mon_count = 0usize;
         let mut cached_dual = false;
+        let mut calm = false; // cursor is far from every pill and nothing interactive holds the mouse: check less often
         loop {
-            std::thread::sleep(Duration::from_millis(16));
-            tick += 1;
+            std::thread::sleep(Duration::from_millis(if calm { 60 } else { 16 }));
+            tick += if calm { 4 } else { 1 };
 
             let Some(app) = sys::APP.get() else { continue };
             let mons = cached_monitors(app, 1800);
-            if tick % 30 == 1 {
+            if tick % 30 < if calm { 4 } else { 1 } {
                 cached_dual = settings::flag("dualMonitors") && mons.len() >= 2;
             }
-            if tick % 90 == 1 && mons.len() != last_mon_count {
+            if tick % 90 < if calm { 4 } else { 1 } && mons.len() != last_mon_count {
                 last_mon_count = mons.len();
                 sync_windows();
             } else if last_mon_count == 0 {
@@ -678,6 +679,8 @@ pub fn start() {
             let main_mon_name = if dual { main_monitor_name() } else { String::new() };
 
             let labels: Vec<String> = SLOTS.lock().unwrap().iter().map(|s| s.label.clone()).collect();
+            let has_slots = !labels.is_empty();
+            let mut any_awake = DRAGGING.load(SeqCst) || d;
             for label in labels {
                 let Some((h, interactive, typing, is_shelf_drag)) = ({
                     let mut slots = SLOTS.lock().unwrap();
@@ -686,6 +689,9 @@ pub fn start() {
                         if s.interactive && !s.typing && s.pill_drag.is_none() && now.saturating_sub(s.heartbeat) > 4500 {
                             s.interactive = false;
                             sys::log("page silent for 4s while holding the mouse: released it");
+                        }
+                        if s.interactive || s.typing || s.stack_open || s.pill_drag.is_some() || s.snap_anim.is_some() {
+                            any_awake = true;
                         }
                         (h, s.interactive, s.typing, DRAGGING.load(SeqCst))
                     })
@@ -1027,10 +1033,10 @@ pub fn start() {
                 // 3) Regular idle maintenance
                 if !is_shelf_drag {
                     apply_style(h, interactive, typing);
-                    if tick % 300 == 0 {
+                    if tick % 300 < if calm { 4 } else { 1 } {
                         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                     }
-                    if tick % 120 == 0 {
+                    if tick % 120 < if calm { 4 } else { 1 } {
                         let live_dual = settings::flag("dualMonitors") && mons.len() >= 2;
                         let mon = {
                             let mut slots = SLOTS.lock().unwrap();
@@ -1065,6 +1071,10 @@ pub fn start() {
                 let scale = GetDpiForWindow(h).max(96) as f64 / 96.0;
                 let (x, y) = ((pt.x - r.left) as f64 / scale, (pt.y - r.top) as f64 / scale);
                 let near = x > -80.0 && x < WIN_W + 80.0 && y > -80.0 && y < WIN_H + 80.0;
+                // wider ring wakes fast polling well before the cursor touches a pill
+                if x > -400.0 && x < WIN_W + 400.0 && y > -300.0 && y < WIN_H + 300.0 {
+                    any_awake = true;
+                }
 
                 let mut emit_cur = false;
                 let mut emit_press = false;
@@ -1144,6 +1154,7 @@ pub fn start() {
                     let _ = SetWindowPos(wh, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
             }
+            calm = has_slots && !any_awake;
         }
     });
 }
