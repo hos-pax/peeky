@@ -240,7 +240,32 @@ fn find_ascii_ci_char_pos(haystack: &str, needle: &str) -> Option<usize> {
     None
 }
 
-/// Cleans noisy browser/YouTube titles into crisp `(track, artist)` hints for LRCLIB.
+fn is_edition_suffix(s: &str) -> bool {
+    let low = s.trim().to_lowercase();
+    const EDITIONS: &[&str] = &[
+        "remaster", "radio edit", "live", "acoustic", "slowed", "reverb", "sped up",
+        "instrumental", "explicit", "clean", "bonus", "single", "version", "mix",
+        "edit", "mono", "stereo", "deluxe", "demo", "from ", "karaoke", "soundtrack",
+    ];
+    EDITIONS.iter().any(|k| low.contains(k))
+}
+
+/// Extracts the lead artist from Spotify-style collaborative artist lists ("The Weeknd, Playboi Carti").
+pub fn primary_artist(raw: &str) -> String {
+    let mut best = raw.trim();
+    for sep in [", ", " & ", " x ", " X ", " / ", " × ", " feat.", " ft."] {
+        if let Some(idx) = find_ascii_ci_char_pos(best, sep) {
+            if idx >= 2 {
+                if let Some(head) = best.get(..idx) {
+                    best = head.trim();
+                }
+            }
+        }
+    }
+    best.to_string()
+}
+
+/// Cleans noisy browser/YouTube/Spotify titles into crisp `(track, artist)` hints for lyrics lookup.
 pub fn normalize_meta(raw_title: &str, raw_artist: &str) -> (String, String) {
     let mut artist = raw_artist.trim().to_string();
     for suffix in [" - Topic", " – Topic", " — Topic", " VEVO", " Official"] {
@@ -290,10 +315,15 @@ pub fn normalize_meta(raw_title: &str, raw_artist: &str) -> (String, String) {
         if let Some(idx) = title.find(sep) {
             let left = title[..idx].trim();
             let right = title[idx + sep.len()..].trim();
-            if !left.is_empty() && !right.is_empty() && (weak_artist || artist.eq_ignore_ascii_case(left)) {
-                artist = left.to_string();
-                title = right.to_string();
-                break;
+            if !left.is_empty() && !right.is_empty() {
+                if weak_artist || artist.eq_ignore_ascii_case(left) {
+                    artist = left.to_string();
+                    title = right.to_string();
+                    break;
+                } else if is_edition_suffix(right) {
+                    title = left.to_string();
+                    break;
+                }
             }
         }
     }
@@ -433,7 +463,7 @@ fn entry_from_lrclib(
     })
 }
 
-fn score_candidate(v: &Value, norm_track: &str, norm_artist: &str, dur_sec: Option<i64>) -> i64 {
+fn score_candidate(v: &Value, norm_track: &str, norm_artist: &str, pri_artist: &str, dur_sec: Option<i64>) -> i64 {
     let has_synced = !v.get("syncedLyrics").and_then(|s| s.as_str()).unwrap_or("").trim().is_empty();
     let has_plain = !v.get("plainLyrics").and_then(|s| s.as_str()).unwrap_or("").trim().is_empty();
     let instrumental = v.get("instrumental").and_then(|b| b.as_bool()).unwrap_or(false);
@@ -463,13 +493,97 @@ fn score_candidate(v: &Value, norm_track: &str, norm_artist: &str, dur_sec: Opti
     let cand_a = v.get("artistName").and_then(|s| s.as_str()).unwrap_or("").to_lowercase();
     let nt = norm_track.to_lowercase();
     let na = norm_artist.to_lowercase();
+    let np = pri_artist.to_lowercase();
     if !nt.is_empty() && (cand_t == nt || cand_t.contains(&nt) || nt.contains(&cand_t)) {
         score += 300;
     }
-    if !na.is_empty() && (cand_a == na || cand_a.contains(&na) || na.contains(&cand_a)) {
+    if (!na.is_empty() && (cand_a == na || cand_a.contains(&na) || na.contains(&cand_a)))
+        || (!np.is_empty() && (cand_a == np || cand_a.contains(&np) || np.contains(&cand_a)))
+    {
         score += 220;
     }
     score
+}
+
+fn best_lrclib_search(
+    url: &str,
+    key: &str,
+    track: &str,
+    artist: &str,
+    pri_artist: &str,
+    dur_ms: u64,
+    dur_sec: Option<i64>,
+    offset_ms: i64,
+) -> Option<CachedLyrics> {
+    let Some(Value::Array(arr)) = http_get_json(url) else { return None };
+    let best = arr
+        .iter()
+        .max_by_key(|v| score_candidate(v, track, artist, pri_artist, dur_sec))?;
+    if score_candidate(best, track, artist, pri_artist, dur_sec) <= 0 {
+        return None;
+    }
+    entry_from_lrclib(best, key, track, artist, dur_ms, offset_ms)
+}
+
+fn lookup_lrclib_exact(
+    key: &str,
+    track: &str,
+    artist: &str,
+    dur_ms: u64,
+    dur_sec: Option<i64>,
+    offset_ms: i64,
+    stamp: u64,
+) -> Option<CachedLyrics> {
+    if artist.is_empty() {
+        return None;
+    }
+    let mut url = format!(
+        "https://lrclib.net/api/get?artist_name={}&track_name={}&_t={}",
+        url_encode(artist),
+        url_encode(track),
+        stamp
+    );
+    if let Some(d) = dur_sec {
+        url.push_str(&format!("&duration={}", d));
+    }
+    let v = http_get_json(&url)?;
+    entry_from_lrclib(&v, key, track, artist, dur_ms, offset_ms)
+}
+
+fn lookup_lyrics_ovh(
+    key: &str,
+    track: &str,
+    artist: &str,
+    dur_ms: u64,
+    offset_ms: i64,
+) -> Option<CachedLyrics> {
+    if artist.is_empty() || track.is_empty() {
+        return None;
+    }
+    let url = format!(
+        "https://api.lyrics.ovh/v1/{}/{}",
+        url_encode(artist),
+        url_encode(track)
+    );
+    let v = http_get_json(&url)?;
+    let plain = v.get("lyrics").and_then(|s| s.as_str()).unwrap_or("").trim().to_string();
+    if plain.is_empty() {
+        return None;
+    }
+    let synced = build_smart_timed_lines(&plain, dur_ms);
+    let timed_mode = if synced.is_empty() { "none" } else { "auto" }.to_string();
+    Some(CachedLyrics {
+        key: key.to_string(),
+        track: track.to_string(),
+        artist: artist.to_string(),
+        synced,
+        plain,
+        instrumental: false,
+        source: "lyrics.ovh".to_string(),
+        timed_mode,
+        offset_ms,
+        fetched_at: sys::now_ms(),
+    })
 }
 
 fn lookup_remote(key: &str, raw_title: &str, raw_artist: &str, dur_ms: u64, offset_ms: i64) -> Option<CachedLyrics> {
@@ -477,69 +591,47 @@ fn lookup_remote(key: &str, raw_title: &str, raw_artist: &str, dur_ms: u64, offs
     if track.is_empty() {
         return None;
     }
+    let pri_artist = primary_artist(&artist);
     let dur_sec = if dur_ms >= 15_000 { Some((dur_ms / 1000) as i64) } else { None };
     let stamp = sys::now_ms();
 
-    // 1) Exact match endpoint when artist + track are present
-    if !artist.is_empty() {
-        let mut url = format!(
-            "https://lrclib.net/api/get?artist_name={}&track_name={}&_t={}",
-            url_encode(&artist),
-            url_encode(&track),
-            stamp
-        );
-        if let Some(d) = dur_sec {
-            url.push_str(&format!("&duration={}", d));
-        }
-        if let Some(v) = http_get_json(&url) {
-            if let Some(entry) = entry_from_lrclib(&v, key, &track, &artist, dur_ms, offset_ms) {
-                return Some(entry);
-            }
+    // 1) Exact match on LRCLIB (full artist, then primary lead artist for multi-collab Spotify credits)
+    if let Some(entry) = lookup_lrclib_exact(key, &track, &artist, dur_ms, dur_sec, offset_ms, stamp) {
+        return Some(entry);
+    }
+    if !pri_artist.is_empty() && pri_artist != artist {
+        if let Some(entry) = lookup_lrclib_exact(key, &track, &pri_artist, dur_ms, dur_sec, offset_ms, stamp) {
+            return Some(entry);
         }
     }
 
-    // 2) Structured search fallback (handles slight remixes, live, non-standard durations, or missing artist)
-    let search_url = if !artist.is_empty() {
+    // 2) Structured search fallback on LRCLIB (prioritizes primary artist for broader recall)
+    let search_artist = if !pri_artist.is_empty() { &pri_artist } else { &artist };
+    let search_url = if !search_artist.is_empty() {
         format!(
             "https://lrclib.net/api/search?track_name={}&artist_name={}&_t={}",
             url_encode(&track),
-            url_encode(&artist),
+            url_encode(search_artist),
             stamp
         )
     } else {
         format!("https://lrclib.net/api/search?q={}&_t={}", url_encode(&track), stamp)
     };
-    if let Some(Value::Array(arr)) = http_get_json(&search_url) {
-        if let Some(best) = arr
-            .iter()
-            .max_by_key(|v| score_candidate(v, &track, &artist, dur_sec))
-        {
-            if score_candidate(best, &track, &artist, dur_sec) > 0 {
-                if let Some(entry) = entry_from_lrclib(best, key, &track, &artist, dur_ms, offset_ms) {
-                    return Some(entry);
-                }
-            }
+    if let Some(entry) = best_lrclib_search(&search_url, key, &track, &artist, &pri_artist, dur_ms, dur_sec, offset_ms) {
+        return Some(entry);
+    }
+
+    // 3) Broad single-query fallback (handles flipped Artist - Title or YouTube uploads)
+    if !search_artist.is_empty() {
+        let q = format!("{} {}", search_artist, track);
+        let q_url = format!("https://lrclib.net/api/search?q={}&_t={}", url_encode(&q), stamp);
+        if let Some(entry) = best_lrclib_search(&q_url, key, &track, &artist, &pri_artist, dur_ms, dur_sec, offset_ms) {
+            return Some(entry);
         }
     }
 
-    // 3) Broad single-query fallback if track_name + artist_name returned empty (e.g., flipped artist/title on YouTube)
-    if !artist.is_empty() {
-        let q = format!("{} {}", artist, track);
-        let q_url = format!("https://lrclib.net/api/search?q={}&_t={}", url_encode(&q), stamp);
-        if let Some(Value::Array(arr)) = http_get_json(&q_url) {
-            if let Some(best) = arr
-                .iter()
-                .max_by_key(|v| score_candidate(v, &track, &artist, dur_sec))
-            {
-                if score_candidate(best, &track, &artist, dur_sec) > 0 {
-                    if let Some(entry) = entry_from_lrclib(best, key, &track, &artist, dur_ms, offset_ms) {
-                        return Some(entry);
-                    }
-                }
-            }
-        }
-    }
-    None
+    // 4) Verified secondary source: lyrics.ovh auto-timed fallback when LRCLIB has no coverage
+    lookup_lyrics_ovh(key, &track, search_artist, dur_ms, offset_ms)
 }
 
 /// Fetches lyrics for the active track on a background thread (hitting disk cache first, always active).

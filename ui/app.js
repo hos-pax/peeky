@@ -252,7 +252,9 @@ function evalHover(x, y) {
 }
 function hoverNow() {
   const x = st.cx, y = st.cy, r = island.getBoundingClientRect();
-  let inside = x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 10 && y <= r.bottom + 8;
+  const batPadB = document.body.classList.contains('bat-idle') ? 20 : 8;
+  const batPadT = document.body.classList.contains('bat-idle') ? 14 : 10;
+  let inside = x >= r.left - 6 && x <= r.right + 6 && y >= r.top - batPadT && y <= r.bottom + batPadB;
   if (!inside && st.stackOpen) {      // the stack and the gap leading to it count as "on the island"
     const s = stackEl.getBoundingClientRect();
     inside = x >= s.left - 4 && x <= s.right + 4 && y >= r.bottom && y <= s.bottom + 10;
@@ -780,13 +782,54 @@ function applyPal() {       // the accent colours (glow, switches) follow whatev
   const r = document.documentElement.style;
   r.setProperty('--c1', p[0]); r.setProperty('--c2', p[1]); r.setProperty('--c3', p[2]);
 }
-// The sky is always this violet, whatever the cover looks like (a cover's colours once turned it brown or gold).
+// Cover palette extractor: illuminates active karaoke lyrics & art halo from the album cover without changing background skin
+const lyrCv = document.createElement('canvas'); lyrCv.width = 16; lyrCv.height = 16;
+const lyrG = lyrCv.getContext('2d', { willReadFrequently: true });
+function setLyricPalette(c1, c2, c3) {
+  const r = document.documentElement.style;
+  if (!c1) {
+    r.removeProperty('--lyr1'); r.removeProperty('--lyr2'); r.removeProperty('--lyr3');
+  } else {
+    r.setProperty('--lyr1', c1); r.setProperty('--lyr2', c2); r.setProperty('--lyr3', c3);
+  }
+}
+function extractCoverLyricPalette(img) {
+  try {
+    lyrG.clearRect(0, 0, 16, 16);
+    lyrG.drawImage(img, 0, 0, 16, 16);
+    const d = lyrG.getImageData(0, 0, 16, 16).data;
+    let bestS = -1, br = 148, bg = 102, bb = 255;
+    let secS = -1, sr = 56, sg = 189, sb = 248;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 160) continue;
+      const R = d[i], G = d[i + 1], B = d[i + 2];
+      const mx = Math.max(R, G, B), mn = Math.min(R, G, B), l = (mx + mn) / 2;
+      if (l < 26 || l > 242) continue;
+      const sat = (mx - mn) / Math.max(1, 255 - Math.abs(2 * l - 255));
+      const score = sat * (1.2 - Math.abs(l - 135) / 140);
+      if (score > bestS) {
+        if (Math.hypot(R - br, G - bg, B - bb) > 55) { secS = bestS; sr = br; sg = bg; sb = bb; }
+        bestS = score; br = R; bg = G; bb = B;
+      } else if (score > secS && Math.hypot(R - br, G - bg, B - bb) > 55) {
+        secS = score; sr = R; sg = G; sb = B;
+      }
+    }
+    if (bestS < 0.14) { setLyricPalette(null); return; }
+    const lift = (v, k, f = 0) => clamp(Math.round(v * k + f), 58, 252);
+    const c1 = `rgb(${lift(br, 0.92)}, ${lift(bg, 0.92)}, ${lift(bb, 0.92)})`;
+    const c2 = secS > 0.16
+      ? `rgb(${lift(sr, 0.96, 36)}, ${lift(sg, 0.96, 36)}, ${lift(sb, 0.96, 36)})`
+      : `rgb(${lift(br, 0.72, 72)}, ${lift(bg, 0.72, 72)}, ${lift(bb, 0.72, 72)})`;
+    const c3 = `rgb(${lift(br, 0.56, 112)}, ${lift(bg, 0.56, 112)}, ${lift(bb, 0.56, 112)})`;
+    setLyricPalette(c1, c2, c3);
+  } catch { setLyricPalette(null); }
+}
 function setArt(b64) {
   const art = $('#art');
-  if (!b64) { art.style.backgroundImage = ''; art.innerHTML = svg('note'); return; }
+  if (!b64) { art.style.backgroundImage = ''; art.innerHTML = svg('note'); setLyricPalette(null); return; }
   const url = `data:image/png;base64,${b64}`;
   const img = new Image();
-  img.onload = () => { art.style.backgroundImage = `url(${url})`; art.innerHTML = ''; };
+  img.onload = () => { art.style.backgroundImage = `url(${url})`; art.innerHTML = ''; extractCoverLyricPalette(img); };
   img.onerror = () => setArt(null);
   img.src = url;
 }
@@ -855,12 +898,13 @@ function updateLyricUi() {
     meta.classList.toggle('has-lyric', hasSync);
     const mt = $('#m-title');
     if (mt && st.media.active && !st.scrubbing) {
-      mt.textContent = hasSync && st.media.artist
+      const nextTitle = hasSync && st.media.artist
         ? `${st.media.title || 'Unknown'} · ${st.media.artist}`
         : (st.media.title || 'Unknown title');
+      if (mt.textContent !== nextTitle) mt.textContent = nextTitle;
     }
   }
-  if (hasSync) syncLyricLine(true);
+  if (hasSync) syncLyricLine(false);
 }
 function syncLyricLine(forceUi) {
   const l = st.lyrics;
@@ -907,11 +951,11 @@ function syncLyricLine(forceUi) {
     }
   }
 
-  if (chunkKey !== lyrChunkKey || forceUi) {
+  const box = $('#m-lyric'), txt = $('#m-lyric-txt'), meta = $('.meta');
+  if (chunkKey !== lyrChunkKey || !txt || !txt.firstChild) {
     const changed = chunkKey !== lyrChunkKey;
     lyrChunkKey = chunkKey;
     lyrLastWord = -2;
-    const box = $('#m-lyric'), txt = $('#m-lyric-txt'), meta = $('.meta');
     if (meta) meta.classList.add('has-lyric');
     if (box && txt) {
       const isInst = !activeChunk || !activeChunk.words.length;
@@ -953,6 +997,7 @@ function syncLyricLine(forceUi) {
           if (typeof spawnLyricSparkle === 'function') spawnLyricSparkle();
         }
       }
+      if (changed && cur === 'media' && !st.tucked) render();
     }
   }
 
@@ -1157,9 +1202,9 @@ function onMedia(m) {
     const justSeeked = Date.now() - (st.seekAt || 0) < 1500 && m.key === was.key;     // the player has not caught up yet
     st.media = { ...m, at: performance.now(), video: m.kind === 'Video' || VIDEO_APPS.test(m.app || '') };
     if (justSeeked) { st.media.pos = was.pos; st.media.at = was.at; }
-    $('#m-title').textContent = m.title || 'Unknown title';
     if (!st.scrubbing) $('#m-artist').textContent = m.artist || '';
     if (m.key !== was.key) {
+      $('#m-title').textContent = m.title || 'Unknown title';
       resetLyrics(m.key, m.title, m.artist);
       lyrSearchResults = null;
       if (st.lyricsMode) window.qazi.lyricsGet(m.key, m.title || '', m.artist || '', Number(m.dur) || 0, false);
@@ -1608,34 +1653,29 @@ const PAINT = {
     }
     drawStars(g, t, dt, x0, x1, W, A * 0.55, 3);
   },
-  // BvS Armored Mech-Batsuit (wide views): dark forged gunmetal titanium steel + subtle machined seams
+  // Wallpaper-matched dark comic halftone Batsuit bar (wide views)
   batman(g, t, dt, x0, x1, W, A) {
     const gr = g.createLinearGradient(x0, 0, x0 + W, SKY_H);
-    gr.addColorStop(0, '#040609');
-    gr.addColorStop(0.28, '#0c1018');
-    gr.addColorStop(0.5, '#131924');
-    gr.addColorStop(0.72, '#0a0e15');
-    gr.addColorStop(1, '#040507');
+    gr.addColorStop(0, '#020305');
+    gr.addColorStop(0.28, '#080b10');
+    gr.addColorStop(0.5, '#0e131b');
+    gr.addColorStop(0.72, '#070a0f');
+    gr.addColorStop(1, '#020305');
     g.globalAlpha = A;
     g.fillStyle = gr;
     g.fillRect(x0, 0, W, SKY_H);
 
-    g.fillStyle = 'rgba(203, 213, 225, 0.032)';
-    for (let y = 3; y < SKY_H; y += 4) g.fillRect(x0, y, W, 1);
-
-    g.strokeStyle = 'rgba(148, 163, 184, 0.18)';
-    g.lineWidth = 1;
-    g.beginPath();
-    g.moveTo(x0 + 16, 0); g.lineTo(x0 + 28, SKY_H);
-    g.moveTo(x0 + W - 16, 0); g.lineTo(x0 + W - 28, SKY_H);
-    g.stroke();
+    g.fillStyle = 'rgba(148, 163, 184, 0.045)';
+    for (let y = 3; y < SKY_H; y += 5) {
+      for (let x = x0 + ((y % 10 === 3) ? 3 : 6); x < x0 + W; x += 7) g.fillRect(x, y, 1.3, 1.3);
+    }
 
     const sweepX = x0 + ((Math.sin(t * 0.00055) * 0.5 + 0.5) * W);
     const sheen = g.createRadialGradient(sweepX, 10, 2, sweepX, 16, Math.max(46, W * 0.25));
     const glowAmt = 0.05 + bass * 0.18 + energy * 0.1;
     sheen.addColorStop(0, `rgba(147, 197, 253, ${clamp(glowAmt, 0.05, 0.28).toFixed(3)})`);
     sheen.addColorStop(0.5, `rgba(100, 116, 139, ${(glowAmt * 0.4).toFixed(3)})`);
-    sheen.addColorStop(1, 'rgba(10, 14, 21, 0)');
+    sheen.addColorStop(1, 'rgba(6, 9, 14, 0)');
     g.fillStyle = sheen;
     g.fillRect(x0, 0, W, SKY_H);
   },
@@ -1894,166 +1934,49 @@ function drawBatman(t, dt, on, live) {
   const rect = island.getBoundingClientRect();
   if (rect.width < 44 || rect.bottom < 2) return;
 
-  const lx = rect.left, rx = rect.right, topY = rect.top, botY = rect.bottom;
-  const cx = (lx + rx) / 2, halfW = Math.max(46, rect.width * 0.5);
-  const earTipY = Math.max(1.2, topY - 13.5);
-  const glowPulse = 0.22 + (live ? energy * 0.5 + bass * 0.25 : 0.08 * Math.sin(t * 0.002));
+  const lx = rect.left, rx = rect.right, topY = rect.top;
+  const cx = (lx + rx) / 2;
+  const earTipY = Math.max(1.2, topY - 12.5);
+  const glowPulse = 0.14 + (live ? energy * 0.45 + bass * 0.28 : 0.06 * Math.sin(t * 0.002));
   const isIdleMask = (cur === 'idle');
 
   f.save();
   if (isIdleMask) {
-    // 1-piece seamless BvS Armored Batman Helmet Mask: straight vertical outer Bat-ears + angular cheekbones + chiseled chin
-    const eTopOff = halfW - 3.5;     // nearly vertical outer temple -> sharp ear tip
-    const eOuterX = halfW - 1.5;     // straight temple alignment (NOT flared out like horns!)
-    const eValX = halfW * 0.56;      // sharp inner ear valley meeting armored forehead brow
-    const jawX = halfW - 6;
-    const chinX = 14;
-    const chinY = botY + 2;
-
-    const helmetGrad = f.createLinearGradient(cx, earTipY, cx, chinY);
-    helmetGrad.addColorStop(0, '#28313e');
-    helmetGrad.addColorStop(0.24, '#131820');
-    helmetGrad.addColorStop(0.55, '#090c11');
-    helmetGrad.addColorStop(1, '#040507');
-
+    // Sleek Gotham obsidian mist + subtle beat-reactive sonar pulse behind the crisp PNG Batman cowl (#i-cowl)
+    const mistY = topY + 22;
+    const mist = f.createRadialGradient(cx, mistY, 8, cx, mistY, 44 + (live ? bass * 10 : 0));
+    mist.addColorStop(0, `rgba(12, 16, 24, ${clamp(0.55 + glowPulse * 0.2, 0.45, 0.8).toFixed(3)})`);
+    mist.addColorStop(0.52, `rgba(56, 189, 248, ${(glowPulse * 0.28).toFixed(3)})`);
+    mist.addColorStop(1, 'rgba(2, 4, 7, 0)');
+    f.fillStyle = mist;
     f.beginPath();
-    f.moveTo(cx - eTopOff, earTipY);
-    f.lineTo(cx - eValX, topY - 1.5);
-    f.quadraticCurveTo(cx, topY - 4.2, cx + eValX, topY - 1.5);
-    f.lineTo(cx + eTopOff, earTipY);
-    f.lineTo(cx + eOuterX, topY + 2);
-    f.lineTo(cx + halfW, topY + 18);
-    f.lineTo(cx + jawX, topY + 30);
-    f.lineTo(cx + chinX, chinY);
-    f.lineTo(cx - chinX, chinY);
-    f.lineTo(cx - jawX, topY + 30);
-    f.lineTo(cx - halfW, topY + 18);
-    f.lineTo(cx - eOuterX, topY + 2);
-    f.closePath();
-    f.fillStyle = helmetGrad;
+    f.arc(cx, mistY, 54, 0, Math.PI * 2);
     f.fill();
 
-    // Inner ear shadow bevel planes for crisp 3D cowl depth
-    [-1, 1].forEach((side) => {
+    if (live && bass > 0.18) {
+      const wave = ((t * 0.0014) % 1);
+      f.strokeStyle = `rgba(125, 211, 252, ${((1 - wave) * bass * 0.34).toFixed(3)})`;
+      f.lineWidth = 1.1;
       f.beginPath();
-      f.moveTo(cx + side * eTopOff, earTipY);
-      f.lineTo(cx + side * eValX, topY - 1.5);
-      f.lineTo(cx + side * (eValX - 2), topY + 8);
-      f.lineTo(cx + side * (eTopOff - 2), topY + 5);
-      f.closePath();
-      f.fillStyle = 'rgba(2, 4, 7, 0.72)';
-      f.fill();
-    });
-
-    // Subtle brushed side-temple & jaw armor weld planes
-    [-1, 1].forEach((side) => {
-      f.beginPath();
-      f.moveTo(cx + side * (halfW - 1), topY + 16);
-      f.lineTo(cx + side * (halfW * 0.52), topY + 22);
-      f.lineTo(cx + side * (chinX + 2), chinY - 1);
-      f.lineTo(cx + side * jawX, topY + 30);
-      f.closePath();
-      f.fillStyle = 'rgba(30, 41, 59, 0.36)';
-      f.fill();
-    });
-
-    // Center helmet brow ridge highlight & subtle cheek light reflection from BvS glowing visor eyes
-    const faceR = face ? face.getBoundingClientRect() : null;
-    const fcx = faceR && faceR.width > 10 ? (faceR.left + faceR.right) / 2 : cx;
-    const fcy = faceR && faceR.height > 4 ? (faceR.top + faceR.bottom) / 2 : topY + 19;
-
-    // Deep pitch-black eye socket recesses + heavy frowning V-brow armor overhang
-    [-1, 1].forEach((side) => {
-      const ex = fcx + side * 13.5;
-      const sockG = f.createRadialGradient(ex, fcy, 1, ex, fcy + 1, 13);
-      sockG.addColorStop(0, 'rgba(1, 2, 4, 0.96)');
-      sockG.addColorStop(0.65, 'rgba(2, 4, 7, 0.85)');
-      sockG.addColorStop(1, 'rgba(4, 6, 10, 0)');
-      f.fillStyle = sockG;
-      f.fillRect(ex - 13, fcy - 8, 26, 16);
-
-      // Ice-cyan subsurface bounce light hitting upper steel cheekbone beneath visor eye
-      const cheekG = f.createRadialGradient(ex, fcy + 5.5, 0.5, ex, fcy + 5.5, 11);
-      cheekG.addColorStop(0, `rgba(147, 197, 253, ${(0.22 + glowPulse * 0.32).toFixed(3)})`);
-      cheekG.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      f.fillStyle = cheekG;
-      f.fillRect(ex - 11, fcy - 1, 22, 13);
-    });
-
-    // Chiseled vertical armored Nasal Bridge between the two eyes
-    const nw = 4.2;
-    const nGrad = f.createLinearGradient(fcx - nw, fcy - 6, fcx + nw, fcy + 9);
-    nGrad.addColorStop(0, '#070a0f');
-    nGrad.addColorStop(0.5, '#253041');
-    nGrad.addColorStop(1, '#05070b');
-    f.beginPath();
-    f.moveTo(fcx - nw, fcy - 6.5);
-    f.lineTo(fcx + nw, fcy - 6.5);
-    f.lineTo(fcx + 2.8, fcy + 8.5);
-    f.lineTo(fcx, fcy + 10.5);
-    f.lineTo(fcx - 2.8, fcy + 8.5);
-    f.closePath();
-    f.fillStyle = nGrad;
-    f.fill();
-    f.strokeStyle = 'rgba(203, 213, 225, 0.34)';
-    f.lineWidth = 0.85;
-    f.beginPath();
-    f.moveTo(fcx, fcy - 5); f.lineTo(fcx, fcy + 9);
-    f.stroke();
-
-    // Heavy angry scowling V-brow armor plates descending from outer brow to nasal bridge
-    f.strokeStyle = 'rgba(203, 213, 225, 0.48)';
-    f.lineWidth = 1.25;
-    f.lineJoin = 'round';
-    f.beginPath();
-    f.moveTo(fcx - 25, topY + 9.5);
-    f.lineTo(fcx - 5.2, fcy - 4.8);
-    f.lineTo(fcx, fcy - 3.6);
-    f.lineTo(fcx + 5.2, fcy - 4.8);
-    f.lineTo(fcx + 25, topY + 9.5);
-    f.stroke();
-
-    // Lower jaw & chin armor plate bevel + mouth-slot shadow crease
-    f.strokeStyle = 'rgba(148, 163, 184, 0.24)';
-    f.lineWidth = 0.9;
-    f.beginPath();
-    f.moveTo(fcx - 10, chinY - 7.5);
-    f.lineTo(fcx + 10, chinY - 7.5);
-    f.moveTo(fcx - 18, chinY - 4.5);
-    f.lineTo(fcx - 11, chinY - 1.5);
-    f.lineTo(fcx + 11, chinY - 1.5);
-    f.lineTo(fcx + 18, chinY - 4.5);
-    f.stroke();
-
-    // Crisp continuous brushed-titanium outer helmet rim highlight (no seam at ear roots!)
-    f.beginPath();
-    f.moveTo(cx - halfW + 1, topY + 18);
-    f.lineTo(cx - eOuterX, topY + 2);
-    f.lineTo(cx - eTopOff, earTipY);
-    f.lineTo(cx - eValX, topY - 1.5);
-    f.quadraticCurveTo(cx, topY - 4.2, cx + eValX, topY - 1.5);
-    f.lineTo(cx + eTopOff, earTipY);
-    f.lineTo(cx + eOuterX, topY + 2);
-    f.lineTo(cx + halfW - 1, topY + 18);
-    f.strokeStyle = 'rgba(226, 232, 240, 0.62)';
-    f.lineWidth = 1.15;
-    f.stroke();
+      f.arc(cx, mistY - 2, 24 + wave * 24, 0, Math.PI * 2);
+      f.stroke();
+    }
   } else {
-    // Expanded cowl mode (media / tools / notifs): vertical-outer Bat-ears fused into straight outer temples of wide steel bar
+    // Expanded cowl mode (media / tools / notifs): dark halftone outer Bat-ears integrated into pill corners
     [-1, 1].forEach((side) => {
-      const ox = side < 0 ? lx + 1 : rx - 1;
-      const tipX = ox - side * 2.2;
-      const innerX = ox - side * 16;
-      const rootY = topY + 8;
+      const ox = side < 0 ? lx + 1.5 : rx - 1.5;
+      const tipX = ox - side * 1.8;
+      const innerX = ox - side * 14;
+      const rootY = topY + 9;
       const grad = f.createLinearGradient(tipX, earTipY, innerX, rootY);
-      grad.addColorStop(0, '#2a3444');
-      grad.addColorStop(0.55, '#0f141c');
-      grad.addColorStop(1, '#06080c');
+      grad.addColorStop(0, '#1e2632');
+      grad.addColorStop(0.55, '#0b0e14');
+      grad.addColorStop(1, '#040507');
       f.beginPath();
       f.moveTo(ox, rootY);
-      f.lineTo(ox - side * 0.5, topY + 1);
+      f.lineTo(ox - side * 0.4, topY + 1.5);
       f.lineTo(tipX, earTipY);
-      f.lineTo(innerX, topY + 1);
+      f.lineTo(innerX, topY + 1.5);
       f.lineTo(innerX, rootY);
       f.closePath();
       f.fillStyle = grad;
@@ -2061,11 +1984,11 @@ function drawBatman(t, dt, on, live) {
 
       f.beginPath();
       f.moveTo(ox, topY + 4);
-      f.lineTo(ox - side * 0.5, topY + 1);
+      f.lineTo(ox - side * 0.4, topY + 1.5);
       f.lineTo(tipX, earTipY);
-      f.lineTo(innerX, topY + 1);
-      f.strokeStyle = 'rgba(226, 232, 240, 0.55)';
-      f.lineWidth = 1.1;
+      f.lineTo(innerX, topY + 1.5);
+      f.strokeStyle = 'rgba(203, 213, 225, 0.5)';
+      f.lineWidth = 1.05;
       f.lineJoin = 'round';
       f.stroke();
     });
@@ -2258,6 +2181,9 @@ function pillGleam(mega = false) {
 function spawnLyricSparkle() {
   if (st.tucked || lyricMotes.length > 14) return;
   const cols = themeCols();
+  const cs = getComputedStyle(document.documentElement);
+  const lc1 = cs.getPropertyValue('--lyr1').trim() || cols.c1;
+  const lc3 = cs.getPropertyValue('--lyr3').trim() || cols.c3;
   const rect = island.getBoundingClientRect();
   const rw = rect.width || island.clientWidth || 280;
   const cx = rect.left ? rect.left + rw * 0.45 : FX_W / 2 - 20;
@@ -2270,7 +2196,7 @@ function spawnLyricSparkle() {
       r: 1.4 + Math.random() * 1.4,
       life: 1,
       fade: 1.55 + Math.random() * 0.7,
-      col: i === 0 ? '#ffffff' : i % 2 ? cols.c3 : cols.c1,
+      col: i === 0 ? '#ffffff' : i % 2 ? lc3 : lc1,
     });
   }
 }
