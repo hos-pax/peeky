@@ -186,6 +186,7 @@ function render() {
     cur = v;
     document.body.classList.toggle('bat-idle', st.skin === 'batman' && cur === 'idle' && !st.tucked);
     if (v === 'tools' && was === 'idle' && st.hover && !st.pillDrag) sfx.tick();
+    if (st.skin === 'batman' && (was === 'idle' || v === 'idle') && typeof spawnBatSwarm === 'function') spawnBatSwarm(v !== 'idle');
     if (typeof glPoke === 'function') glPoke(540);
   }
   document.body.classList.toggle('bat-idle', st.skin === 'batman' && cur === 'idle' && !st.tucked);
@@ -1654,7 +1655,7 @@ const PAINT = {
     }
     drawStars(g, t, dt, x0, x1, W, A * 0.55, 3);
   },
-  // Wallpaper-matched dark comic halftone Batsuit bar (wide views)
+  // Wallpaper-matched wide Gotham mode: halftone carbon weave + embossed Bat-crest silhouette + animated Gotham rain
   batman(g, t, dt, x0, x1, W, A) {
     const gr = g.createLinearGradient(x0, 0, x0 + W, SKY_H);
     gr.addColorStop(0, '#020305');
@@ -1671,11 +1672,51 @@ const PAINT = {
       for (let x = x0 + ((y % 10 === 3) ? 3 : 6); x < x0 + W; x += 7) g.fillRect(x, y, 1.3, 1.3);
     }
 
-    const sweepX = x0 + ((Math.sin(t * 0.00055) * 0.5 + 0.5) * W);
+    // Embossed Bat-Emblem silhouette in center background
+    if (W > 140) {
+      const cx = x0 + W * 0.5, cy = SKY_H * 0.52, s = Math.min(1.05, W / 260);
+      g.save();
+      g.translate(cx, cy);
+      g.scale(s, s);
+      g.beginPath();
+      g.moveTo(0, -8);
+      g.lineTo(3, -12); g.lineTo(5, -6);
+      g.bezierCurveTo(10, -6, 18, -11, 28, -9);
+      g.bezierCurveTo(22, -3, 21, 2, 23, 5);
+      g.quadraticCurveTo(14, 2, 10, 8);
+      g.quadraticCurveTo(5, 4, 0, 11);
+      g.quadraticCurveTo(-5, 4, -10, 8);
+      g.quadraticCurveTo(-14, 2, -23, 5);
+      g.bezierCurveTo(-21, 2, -22, -3, -28, -9);
+      g.bezierCurveTo(-18, -11, -10, -6, -5, -6);
+      g.lineTo(-3, -12);
+      g.closePath();
+      const logoAlpha = 0.08 + bass * 0.14 + energy * 0.07;
+      g.fillStyle = `rgba(219, 234, 254, ${clamp(logoAlpha, 0.07, 0.28).toFixed(3)})`;
+      g.fill();
+      g.restore();
+    }
+
+    // Diagonal animated Gotham rain streaks across the wide bar
+    const rainSpd = 0.055 + (energy * 0.045);
+    g.strokeStyle = 'rgba(203, 213, 225, 0.13)';
+    g.lineWidth = 0.9;
+    g.beginPath();
+    const colsCount = Math.max(10, Math.floor(W / 18));
+    for (let i = 0; i < colsCount; i++) {
+      const seed = (i * 0.6180339) % 1;
+      const py = (((t * rainSpd * (0.85 + seed * 0.4) + i * 19) % (SKY_H + 14)) - 10);
+      const px = x0 + 10 + seed * (W - 20);
+      g.moveTo(px, py);
+      g.lineTo(px - 3.2, py + 7.5);
+    }
+    g.stroke();
+
+    const sweepX = x0 + ((Math.sin(t * 0.00065) * 0.5 + 0.5) * W);
     const sheen = g.createRadialGradient(sweepX, 10, 2, sweepX, 16, Math.max(46, W * 0.25));
-    const glowAmt = 0.05 + bass * 0.18 + energy * 0.1;
-    sheen.addColorStop(0, `rgba(147, 197, 253, ${clamp(glowAmt, 0.05, 0.28).toFixed(3)})`);
-    sheen.addColorStop(0.5, `rgba(100, 116, 139, ${(glowAmt * 0.4).toFixed(3)})`);
+    const glowAmt = 0.06 + bass * 0.18 + energy * 0.1;
+    sheen.addColorStop(0, `rgba(219, 234, 254, ${clamp(glowAmt, 0.06, 0.28).toFixed(3)})`);
+    sheen.addColorStop(0.5, `rgba(148, 163, 184, ${(glowAmt * 0.35).toFixed(3)})`);
     sheen.addColorStop(1, 'rgba(6, 9, 14, 0)');
     g.fillStyle = sheen;
     g.fillRect(x0, 0, W, SKY_H);
@@ -1925,7 +1966,7 @@ function drawIce(t, dt, on, live) {
 // whichever of these the current skin needs; the rest are switched off first so two never share the canvas
 let aura = null, batmanOn = false;
 function drawBatman(t, dt, on, live) {
-  if (!on) {
+  if (!on || cur === 'idle') {
     if (batmanOn) { batmanOn = false; fxG.clearRect(0, 0, fx.width, fx.height); }
     return;
   }
@@ -1936,81 +1977,39 @@ function drawBatman(t, dt, on, live) {
   if (rect.width < 44 || rect.bottom < 2) return;
 
   const lx = rect.left, rx = rect.right, topY = rect.top;
-  const cx = (lx + rx) / 2;
-  const earTipY = Math.max(1.2, topY - 12.5);
-  const glowPulse = 0.14 + (live ? energy * 0.45 + bass * 0.28 : 0.06 * Math.sin(t * 0.002));
-  const isIdleMask = (cur === 'idle');
+  const earTipY = Math.max(1.0, topY - 14.5);
 
   f.save();
-  if (isIdleMask) {
-    // Brooding Gotham mist + icy lunar rim glow + periodic Detective-Mode sonar wave behind #i-cowl
-    const mistY = topY + 18;
-    const mistR = 48 + (live ? bass * 12 : 0) + (st.hover ? 8 : 0);
-    const mist = f.createRadialGradient(cx, mistY, 8, cx, mistY, mistR);
-    mist.addColorStop(0, `rgba(10, 14, 22, ${clamp(0.62 + glowPulse * 0.18, 0.5, 0.86).toFixed(3)})`);
-    mist.addColorStop(0.55, `rgba(56, 189, 248, ${(glowPulse * (st.hover ? 0.52 : 0.34)).toFixed(3)})`);
-    mist.addColorStop(1, 'rgba(2, 4, 7, 0)');
-    f.fillStyle = mist;
+  // Expanded cowl mode (media / tools / notifs): sharp halftone outer Bat-ears integrated onto pill corners
+  [-1, 1].forEach((side) => {
+    const ox = side < 0 ? lx + 1.5 : rx - 1.5;
+    const tipX = ox - side * 2.2;
+    const innerX = ox - side * 16;
+    const rootY = topY + 10;
+    const grad = f.createLinearGradient(tipX, earTipY, innerX, rootY);
+    grad.addColorStop(0, '#232c3b');
+    grad.addColorStop(0.55, '#0b0e14');
+    grad.addColorStop(1, '#040507');
     f.beginPath();
-    f.arc(cx, mistY, 58, 0, Math.PI * 2);
+    f.moveTo(ox, rootY);
+    f.lineTo(ox - side * 0.4, topY + 1.5);
+    f.lineTo(tipX, earTipY);
+    f.lineTo(innerX, topY + 1.5);
+    f.lineTo(innerX, rootY);
+    f.closePath();
+    f.fillStyle = grad;
     f.fill();
 
-    // Soft silver-cyan lunar rim halo silhouetting the outer ears & cowl crown
-    const earHalo = f.createRadialGradient(cx, topY - 4, 4, cx, topY + 12, 38);
-    earHalo.addColorStop(0, `rgba(186, 230, 253, ${(0.08 + glowPulse * 0.24).toFixed(3)})`);
-    earHalo.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    f.fillStyle = earHalo;
     f.beginPath();
-    f.arc(cx, topY + 6, 38, 0, Math.PI * 2);
-    f.fill();
-
-    // Detective-Mode sonar radar brackets "( )" pulsing smoothly around cowl
-    const pulse = (t * 0.00075) % 1;
-    const rad = 28 + pulse * (live ? 26 + bass * 8 : 20);
-    const arcAlpha = (1 - pulse) * (live ? 0.24 + bass * 0.32 : st.hover ? 0.34 : 0.16);
-    if (arcAlpha > 0.02) {
-      f.strokeStyle = `rgba(125, 211, 252, ${arcAlpha.toFixed(3)})`;
-      f.lineWidth = live ? 1.35 : 1.05;
-      [-1, 1].forEach((side) => {
-        f.beginPath();
-        const a0 = side > 0 ? -0.55 : Math.PI - 0.55;
-        const a1 = side > 0 ? 0.55 : Math.PI + 0.55;
-        f.arc(cx, mistY + 3, rad, a0, a1);
-        f.stroke();
-      });
-    }
-  } else {
-    // Expanded cowl mode (media / tools / notifs): dark halftone outer Bat-ears + electric cyan corner glints
-    [-1, 1].forEach((side) => {
-      const ox = side < 0 ? lx + 1.5 : rx - 1.5;
-      const tipX = ox - side * 2.2;
-      const innerX = ox - side * 15;
-      const rootY = topY + 10;
-      const grad = f.createLinearGradient(tipX, earTipY, innerX, rootY);
-      grad.addColorStop(0, '#222b3a');
-      grad.addColorStop(0.55, '#0b0e14');
-      grad.addColorStop(1, '#040507');
-      f.beginPath();
-      f.moveTo(ox, rootY);
-      f.lineTo(ox - side * 0.4, topY + 1.5);
-      f.lineTo(tipX, earTipY);
-      f.lineTo(innerX, topY + 1.5);
-      f.lineTo(innerX, rootY);
-      f.closePath();
-      f.fillStyle = grad;
-      f.fill();
-
-      f.beginPath();
-      f.moveTo(ox, topY + 4);
-      f.lineTo(ox - side * 0.4, topY + 1.5);
-      f.lineTo(tipX, earTipY);
-      f.lineTo(innerX, topY + 1.5);
-      f.strokeStyle = live ? `rgba(125, 211, 252, ${(0.45 + bass * 0.42).toFixed(3)})` : 'rgba(186, 230, 253, 0.56)';
-      f.lineWidth = 1.15;
-      f.lineJoin = 'round';
-      f.stroke();
-    });
-  }
+    f.moveTo(ox, topY + 4);
+    f.lineTo(ox - side * 0.4, topY + 1.5);
+    f.lineTo(tipX, earTipY);
+    f.lineTo(innerX, topY + 1.5);
+    f.strokeStyle = live ? `rgba(219, 234, 254, ${(0.45 + bass * 0.42).toFixed(3)})` : 'rgba(203, 213, 225, 0.56)';
+    f.lineWidth = 1.15;
+    f.lineJoin = 'round';
+    f.stroke();
+  });
   f.restore();
 }
 function drawAura(t, dt, live) {
@@ -2156,7 +2155,7 @@ const sfx = {
   },
 };
 
-const dragEchoes = [], edgeSweeps = [], slipstreams = [], impactBlooms = [], portalSlits = [], lyricMotes = [];
+const dragEchoes = [], edgeSweeps = [], slipstreams = [], impactBlooms = [], portalSlits = [], lyricMotes = [], batSwarms = [];
 let dragGlowActive = false, dragGlowT = 0, suppressClickUntil = 0, mergePullActive = false, lastTopCleared = false;
 let liveDragMag = 0, liveDragHot = false, liveDragCharge = 0, liveAbsorbing = false, liveAbsorbP = 0, liveDirX = 0, liveDirY = 0, prevMergeHot = false;
 let liveApproachX = -1;
@@ -2195,6 +2194,26 @@ function pillGleam(mega = false) {
   island.classList.add(cls);
   clearTimeout(gleamT);
   gleamT = setTimeout(() => island.classList.remove('gleaming', 'gleaming-mega'), 720);
+}
+function spawnBatSwarm(opening) {
+  if (st.tucked || batSwarms.length > 16) return;
+  const cx = FX_W / 2;
+  const count = opening ? 8 : 5;
+  for (let i = 0; i < count; i++) {
+    const dir = i % 2 === 0 ? -1 : 1;
+    const spread = (i >> 1) * 10;
+    batSwarms.push({
+      x: cx + dir * (16 + spread * 0.5),
+      y: 28 + (Math.random() - 0.5) * 16,
+      vx: dir * (opening ? 95 + Math.random() * 115 : -(30 + Math.random() * 45)),
+      vy: (Math.random() - 0.35) * 44,
+      rot: (Math.random() - 0.5) * 0.6,
+      vr: dir * (2.5 + Math.random() * 2.5),
+      sz: opening ? (0.72 + Math.random() * 0.45) : 0.62,
+      life: 1,
+      fade: opening ? 1.85 : 2.5,
+    });
+  }
 }
 function spawnLyricSparkle() {
   if (st.tucked || lyricMotes.length > 14) return;
@@ -2508,6 +2527,42 @@ function drawTopFx(t, dt) {
     f.fill();
     f.restore();
   }
+
+  // 10) Expanding Bat-Wing & Batarang Silhouette Morph Burst (wide transitions only)
+  for (let i = batSwarms.length - 1; i >= 0; i--) {
+    const b = batSwarms[i];
+    b.life -= dt * b.fade;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.vx *= Math.exp(-3.1 * dt);
+    b.rot += b.vr * dt;
+    if (b.life <= 0) { batSwarms.splice(i, 1); continue; }
+    const a = Math.pow(clamp(b.life, 0, 1), 1.15);
+    f.save();
+    f.translate(b.x, b.y);
+    f.rotate(b.rot);
+    f.scale(b.sz, b.sz);
+    f.globalAlpha = a * 0.92;
+    f.fillStyle = '#090c12';
+    f.strokeStyle = 'rgba(219, 234, 254, 0.72)';
+    f.lineWidth = 0.9;
+    f.beginPath();
+    f.moveTo(0, -3.5);
+    f.lineTo(1.6, -5.2); f.lineTo(2.5, -2.5);
+    f.bezierCurveTo(5, -2.5, 8.5, -5.0, 12.5, -4.0);
+    f.bezierCurveTo(9.5, -1.2, 9.2, 1.2, 10.2, 2.5);
+    f.quadraticCurveTo(6.2, 1.0, 4.5, 3.8);
+    f.quadraticCurveTo(2.2, 1.8, 0, 5.2);
+    f.quadraticCurveTo(-2.2, 1.8, -4.5, 3.8);
+    f.quadraticCurveTo(-6.2, 1.0, -10.2, 2.5);
+    f.bezierCurveTo(-9.2, 1.2, -9.5, -1.2, -12.5, -4.0);
+    f.bezierCurveTo(-8.5, -5.0, -5, -2.5, -2.5, -2.5);
+    f.lineTo(-1.6, -5.2);
+    f.closePath();
+    f.fill();
+    f.stroke();
+    f.restore();
+  }
 }
 // ------------------------------------------------------------ WebGL2 Optical Liquid Glass Engine (Snell SDF refraction + RGB chromatic dispersion)
 const glassC = $('#glass-gl');
@@ -2748,7 +2803,7 @@ function frame(t) {
 }
 function frameBody(t) {
   const playing = st.media.playing && musicOn();
-  const hasTopFx = !!(dragEchoes.length || edgeSweeps.length || slipstreams.length || impactBlooms.length || portalSlits.length || lyricMotes.length || st.pillDrag || mergePullActive);
+  const hasTopFx = !!(dragEchoes.length || edgeSweeps.length || slipstreams.length || impactBlooms.length || portalSlits.length || lyricMotes.length || batSwarms.length || st.pillDrag || mergePullActive);
   const plain = st.skin === 'black' || st.skin === 'neon';
   const look = !plain ? st.skin : playing && st.visuals && st.react ? 'sky' : null;
   if (look !== lookNow) {
