@@ -851,11 +851,11 @@ function buildPhraseChunks(rawLine, lineStart, lineEnd) {
   if (!clean) return [];
   const words = clean.split(' ').filter(Boolean);
   const n = words.length;
-  if (n <= 3 || (n === 4 && clean.length <= 23)) {
+  if (n <= 3 || (n === 4 && clean.length <= 26)) {
     return [{ words, start: lineStart, end: lineEnd }];
   }
   const byCount = Math.ceil(n / 3);
-  const byChars = Math.ceil(clean.length / 22);
+  const byChars = Math.ceil(clean.length / 26);
   const k = clamp(Math.max(byCount, byChars), 2, Math.max(2, Math.floor(n / 2)));
   const q = Math.floor(n / k), rem = n % k;
   const groups = [];
@@ -4025,6 +4025,11 @@ const blink = () => emote('blink', 120);
     else if (night && r < 0.42) emote('sleepy', 2900);
     else if (r < 0.34) blink();
     else if (r < 0.48) { blink(); setTimeout(() => { blink(); pillHop(); }, 230); }
+    else if (st.skin === 'batman') {
+      if (r < 0.72) { emote('radar', 1350); face.style.setProperty('--lx', '-2.2px'); setTimeout(() => { if (face.className === 'radar') face.style.setProperty('--lx', '2.2px'); }, 450); pillGleam(false); }
+      else if (r < 0.88) emote('squint', 1200);
+      else { emote('look-l', 450); setTimeout(() => emote('look-r', 450), 490); }
+    }
     else if (r < 0.62) { emote('curious', 1500); }
     else if (r < 0.74) { emote('radar', 1350); face.style.setProperty('--lx', '-2.8px'); setTimeout(() => { if (face.className === 'radar') face.style.setProperty('--lx', '2.8px'); }, 450); pillGleam(false); }
     else if (r < 0.85) { emote('happy', 1100); pillHop(); }
