@@ -186,7 +186,10 @@ function render() {
     cur = v;
     document.body.classList.toggle('bat-idle', st.skin === 'batman' && cur === 'idle' && !st.tucked);
     if (v === 'tools' && was === 'idle' && st.hover && !st.pillDrag) sfx.tick();
-    if (st.skin === 'batman' && (was === 'idle' || v === 'idle') && typeof spawnBatSwarm === 'function') spawnBatSwarm(v !== 'idle');
+    if (st.skin === 'batman' && (was === 'idle' || v === 'idle')) {
+      if (typeof spawnBatSwarm === 'function') spawnBatSwarm(v !== 'idle');
+      if (v !== 'idle' && typeof spawnEdgeSweep === 'function') spawnEdgeSweep(0.85);
+    }
     if (typeof glPoke === 'function') glPoke(540);
   }
   document.body.classList.toggle('bat-idle', st.skin === 'batman' && cur === 'idle' && !st.tucked);
@@ -244,9 +247,9 @@ window.qazi.onCursor(({ x, y }) => {
 });
 function evalHover(x, y) {
   if (x === undefined) return;
-  if (st.tucked) {     // stay click-through; only a deliberate rest on the top edge brings it back
-    const edgeH = (st.skin === 'batman' && !st.full && !st.game) ? 11 : 4;
-    const inZone = Math.abs(x - window.innerWidth / 2) < 68 && y <= edgeH;
+  if (st.tucked) {     // stay click-through; hovering the peeking Batman eyes (y<=12) brings the whole menu out
+    const edgeH = (st.skin === 'batman' && !st.full && !st.game) ? 12 : 4;
+    const inZone = Math.abs(x - window.innerWidth / 2) < 62 && y <= edgeH;
     if (!inZone) st.peekSince = 0; else if (!st.peekSince) st.peekSince = Date.now();
     return;
   }
@@ -1655,26 +1658,26 @@ const PAINT = {
     }
     drawStars(g, t, dt, x0, x1, W, A * 0.55, 3);
   },
-  // Wallpaper-matched wide Gotham mode: halftone carbon weave + embossed Bat-crest silhouette + animated Gotham rain
+  // Wallpaper-matched wide Gotham HUD: midnight-cobalt carbon armor + cover-reactive Bat-crest + parallax rain + top light sweep
   batman(g, t, dt, x0, x1, W, A) {
     const gr = g.createLinearGradient(x0, 0, x0 + W, SKY_H);
-    gr.addColorStop(0, '#020305');
-    gr.addColorStop(0.28, '#080b10');
-    gr.addColorStop(0.5, '#0e131b');
-    gr.addColorStop(0.72, '#070a0f');
-    gr.addColorStop(1, '#020305');
+    gr.addColorStop(0, '#020408');
+    gr.addColorStop(0.24, '#080e1a');
+    gr.addColorStop(0.5, '#111d32');
+    gr.addColorStop(0.76, '#070c16');
+    gr.addColorStop(1, '#020408');
     g.globalAlpha = A;
     g.fillStyle = gr;
     g.fillRect(x0, 0, W, SKY_H);
 
-    g.fillStyle = 'rgba(148, 163, 184, 0.045)';
+    g.fillStyle = 'rgba(147, 197, 253, 0.05)';
     for (let y = 3; y < SKY_H; y += 5) {
       for (let x = x0 + ((y % 10 === 3) ? 3 : 6); x < x0 + W; x += 7) g.fillRect(x, y, 1.3, 1.3);
     }
 
-    // Embossed Bat-Emblem silhouette in center background
-    if (W > 140) {
-      const cx = x0 + W * 0.5, cy = SKY_H * 0.52, s = Math.min(1.05, W / 260);
+    // Embossed Bat-Emblem silhouette pulsing subtly with audio bass in center background
+    if (W > 130) {
+      const cx = x0 + W * 0.5, cy = SKY_H * 0.52, s = Math.min(1.12, W / 245) * (1 + bass * 0.07);
       g.save();
       g.translate(cx, cy);
       g.scale(s, s);
@@ -1691,32 +1694,35 @@ const PAINT = {
       g.bezierCurveTo(-18, -11, -10, -6, -5, -6);
       g.lineTo(-3, -12);
       g.closePath();
-      const logoAlpha = 0.08 + bass * 0.14 + energy * 0.07;
-      g.fillStyle = `rgba(219, 234, 254, ${clamp(logoAlpha, 0.07, 0.28).toFixed(3)})`;
+      const logoAlpha = 0.09 + bass * 0.16 + energy * 0.08;
+      g.fillStyle = `rgba(219, 234, 254, ${clamp(logoAlpha, 0.08, 0.30).toFixed(3)})`;
       g.fill();
+      g.strokeStyle = `rgba(147, 197, 253, ${(0.08 + bass * 0.22).toFixed(3)})`;
+      g.lineWidth = 0.7;
+      g.stroke();
       g.restore();
     }
 
-    // Diagonal animated Gotham rain streaks across the wide bar
-    const rainSpd = 0.055 + (energy * 0.045);
-    g.strokeStyle = 'rgba(203, 213, 225, 0.13)';
-    g.lineWidth = 0.9;
+    // Dual-layer diagonal animated Gotham rain streaks across wide bar
+    const rainSpd = 0.058 + (energy * 0.052);
+    const colsCount = Math.max(12, Math.floor(W / 15));
+    g.strokeStyle = 'rgba(203, 213, 225, 0.16)';
+    g.lineWidth = 0.95;
     g.beginPath();
-    const colsCount = Math.max(10, Math.floor(W / 18));
     for (let i = 0; i < colsCount; i++) {
       const seed = (i * 0.6180339) % 1;
-      const py = (((t * rainSpd * (0.85 + seed * 0.4) + i * 19) % (SKY_H + 14)) - 10);
-      const px = x0 + 10 + seed * (W - 20);
+      const py = (((t * rainSpd * (0.85 + seed * 0.45) + i * 19) % (SKY_H + 14)) - 10);
+      const px = x0 + 8 + seed * (W - 16);
       g.moveTo(px, py);
-      g.lineTo(px - 3.2, py + 7.5);
+      g.lineTo(px - 3.4, py + 8.5);
     }
     g.stroke();
 
-    const sweepX = x0 + ((Math.sin(t * 0.00065) * 0.5 + 0.5) * W);
-    const sheen = g.createRadialGradient(sweepX, 10, 2, sweepX, 16, Math.max(46, W * 0.25));
-    const glowAmt = 0.06 + bass * 0.18 + energy * 0.1;
-    sheen.addColorStop(0, `rgba(219, 234, 254, ${clamp(glowAmt, 0.06, 0.28).toFixed(3)})`);
-    sheen.addColorStop(0.5, `rgba(148, 163, 184, ${(glowAmt * 0.35).toFixed(3)})`);
+    const sweepX = x0 + ((Math.sin(t * 0.0007) * 0.5 + 0.5) * W);
+    const sheen = g.createRadialGradient(sweepX, 8, 2, sweepX, 16, Math.max(52, W * 0.28));
+    const glowAmt = 0.08 + bass * 0.20 + energy * 0.12;
+    sheen.addColorStop(0, `rgba(219, 234, 254, ${clamp(glowAmt, 0.08, 0.34).toFixed(3)})`);
+    sheen.addColorStop(0.5, `rgba(96, 165, 250, ${(glowAmt * 0.38).toFixed(3)})`);
     sheen.addColorStop(1, 'rgba(6, 9, 14, 0)');
     g.fillStyle = sheen;
     g.fillRect(x0, 0, W, SKY_H);
@@ -2196,22 +2202,23 @@ function pillGleam(mega = false) {
   gleamT = setTimeout(() => island.classList.remove('gleaming', 'gleaming-mega'), 720);
 }
 function spawnBatSwarm(opening) {
-  if (st.tucked || batSwarms.length > 16) return;
+  if (st.tucked || batSwarms.length > 18) return;
   const cx = FX_W / 2;
-  const count = opening ? 8 : 5;
+  const count = opening ? 10 : 6;
   for (let i = 0; i < count; i++) {
     const dir = i % 2 === 0 ? -1 : 1;
-    const spread = (i >> 1) * 10;
+    const rank = (i >> 1);
     batSwarms.push({
-      x: cx + dir * (16 + spread * 0.5),
-      y: 28 + (Math.random() - 0.5) * 16,
-      vx: dir * (opening ? 95 + Math.random() * 115 : -(30 + Math.random() * 45)),
-      vy: (Math.random() - 0.35) * 44,
-      rot: (Math.random() - 0.5) * 0.6,
-      vr: dir * (2.5 + Math.random() * 2.5),
-      sz: opening ? (0.72 + Math.random() * 0.45) : 0.62,
+      x: cx + dir * (14 + rank * 6),
+      y: 26 + (Math.random() - 0.5) * 16,
+      vx: dir * (opening ? 105 + Math.random() * 125 : -(32 + Math.random() * 48)),
+      vy: (Math.random() - 0.42) * 46,
+      rot: (Math.random() - 0.5) * 0.5,
+      vr: dir * (2.2 + Math.random() * 2.4),
+      phase: i * 1.1,
+      sz: opening ? (0.76 + Math.random() * 0.44) : 0.62,
       life: 1,
-      fade: opening ? 1.85 : 2.5,
+      fade: opening ? 1.65 : 2.4,
     });
   }
 }
@@ -2539,10 +2546,10 @@ function drawTopFx(t, dt) {
     if (b.life <= 0) { batSwarms.splice(i, 1); continue; }
     const a = Math.pow(clamp(b.life, 0, 1), 1.15);
     f.save();
-    f.translate(b.x, b.y);
+    f.translate(b.x, b.y + Math.sin(t * 0.018 + (b.phase || 0)) * 3.5);
     f.rotate(b.rot);
-    f.scale(b.sz, b.sz);
-    f.globalAlpha = a * 0.92;
+    f.scale(b.sz, b.sz * (0.76 + 0.34 * Math.sin(t * 0.026 + (b.phase || 0))));
+    f.globalAlpha = a * 0.94;
     f.fillStyle = '#090c12';
     f.strokeStyle = 'rgba(219, 234, 254, 0.72)';
     f.lineWidth = 0.9;
@@ -2856,7 +2863,18 @@ function frameBody(t) {
   if (cur === 'media') {
     const w = barsC.width, h = barsC.height, n = 5, bw = 6, gap = 5, x0 = (w - (n * bw + (n - 1) * gap)) / 2;
     barsG.clearRect(0, 0, w, h);
-    barsG.fillStyle = document.body.classList.contains('daylight') ? '#18222f' : '#fff';
+    if (document.body.classList.contains('daylight')) {
+      barsG.fillStyle = '#18222f';
+    } else {
+      const cs = getComputedStyle(document.documentElement);
+      const l1 = cs.getPropertyValue('--lyr1').trim() || '#6a45ff';
+      const l3 = cs.getPropertyValue('--lyr3').trim() || '#e0f2fe';
+      const bg = barsG.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, l3);
+      bg.addColorStop(0.5, '#ffffff');
+      bg.addColorStop(1, l1);
+      barsG.fillStyle = bg;
+    }
     for (let i = 0; i < n; i++) {
       const v = clamp(levels[1 + i * 4] * 1.5, 0.14, 1), bh = v * (h - 4);
       barsG.beginPath(); barsG.roundRect(x0 + i * (bw + gap), (h - bh) / 2, bw, bh, 3); barsG.fill();
