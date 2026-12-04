@@ -849,8 +849,11 @@ body.skin-batman [data-view="idle"] { min-width: 84px; padding: 0 13px; justify-
 body.skin-batman #glow { top: 12px; }
 body.skin-batman #stack { top: 64px; z-index: 3; }
 body.skin-batman #side { top: 18px; }
-body.skin-batman #island.tucked, body.skin-batman #island.tucked.hover { transform: translateX(-50%) translateY(-58px); }
-body.skin-batman #island.tucked.full { transform: translateX(-50%) translateY(-64px); }
+body.skin-batman #island.tucked, body.skin-batman #island.tucked.hover {
+  transform: translateX(-50%) translateY(-45px);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .7), inset 0 -1px 0 rgba(125, 211, 252, .38);
+}
+body.skin-batman #island.tucked.full { transform: translateX(-50%) translateY(-54px); box-shadow: none; }
 
 body.skin-batman #i-cowl {
   position: relative; display: inline-flex; align-items: center; justify-content: center;

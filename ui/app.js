@@ -244,7 +244,7 @@ window.qazi.onCursor(({ x, y }) => {
 function evalHover(x, y) {
   if (x === undefined) return;
   if (st.tucked) {     // stay click-through; only a deliberate rest on the top edge brings it back
-    const inZone = Math.abs(x - window.innerWidth / 2) < 60 && y <= 2;
+    const inZone = Math.abs(x - window.innerWidth / 2) < 60 && y <= 4;
     if (!inZone) st.peekSince = 0; else if (!st.peekSince) st.peekSince = Date.now();
     return;
   }
