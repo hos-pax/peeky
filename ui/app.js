@@ -244,7 +244,8 @@ window.qazi.onCursor(({ x, y }) => {
 function evalHover(x, y) {
   if (x === undefined) return;
   if (st.tucked) {     // stay click-through; only a deliberate rest on the top edge brings it back
-    const inZone = Math.abs(x - window.innerWidth / 2) < 60 && y <= 4;
+    const edgeH = (st.skin === 'batman' && !st.full && !st.game) ? 11 : 4;
+    const inZone = Math.abs(x - window.innerWidth / 2) < 68 && y <= edgeH;
     if (!inZone) st.peekSince = 0; else if (!st.peekSince) st.peekSince = Date.now();
     return;
   }
@@ -1942,34 +1943,51 @@ function drawBatman(t, dt, on, live) {
 
   f.save();
   if (isIdleMask) {
-    // Sleek Gotham obsidian mist + subtle beat-reactive sonar pulse behind the crisp PNG Batman cowl (#i-cowl)
-    const mistY = topY + 22;
-    const mist = f.createRadialGradient(cx, mistY, 8, cx, mistY, 44 + (live ? bass * 10 : 0));
-    mist.addColorStop(0, `rgba(12, 16, 24, ${clamp(0.55 + glowPulse * 0.2, 0.45, 0.8).toFixed(3)})`);
-    mist.addColorStop(0.52, `rgba(56, 189, 248, ${(glowPulse * 0.28).toFixed(3)})`);
+    // Brooding Gotham mist + icy lunar rim glow + periodic Detective-Mode sonar wave behind #i-cowl
+    const mistY = topY + 18;
+    const mistR = 48 + (live ? bass * 12 : 0) + (st.hover ? 8 : 0);
+    const mist = f.createRadialGradient(cx, mistY, 8, cx, mistY, mistR);
+    mist.addColorStop(0, `rgba(10, 14, 22, ${clamp(0.62 + glowPulse * 0.18, 0.5, 0.86).toFixed(3)})`);
+    mist.addColorStop(0.55, `rgba(56, 189, 248, ${(glowPulse * (st.hover ? 0.52 : 0.34)).toFixed(3)})`);
     mist.addColorStop(1, 'rgba(2, 4, 7, 0)');
     f.fillStyle = mist;
     f.beginPath();
-    f.arc(cx, mistY, 54, 0, Math.PI * 2);
+    f.arc(cx, mistY, 58, 0, Math.PI * 2);
     f.fill();
 
-    if (live && bass > 0.18) {
-      const wave = ((t * 0.0014) % 1);
-      f.strokeStyle = `rgba(125, 211, 252, ${((1 - wave) * bass * 0.34).toFixed(3)})`;
-      f.lineWidth = 1.1;
-      f.beginPath();
-      f.arc(cx, mistY - 2, 24 + wave * 24, 0, Math.PI * 2);
-      f.stroke();
+    // Soft silver-cyan lunar rim halo silhouetting the outer ears & cowl crown
+    const earHalo = f.createRadialGradient(cx, topY - 4, 4, cx, topY + 12, 38);
+    earHalo.addColorStop(0, `rgba(186, 230, 253, ${(0.08 + glowPulse * 0.24).toFixed(3)})`);
+    earHalo.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    f.fillStyle = earHalo;
+    f.beginPath();
+    f.arc(cx, topY + 6, 38, 0, Math.PI * 2);
+    f.fill();
+
+    // Detective-Mode sonar radar brackets "( )" pulsing smoothly around cowl
+    const pulse = (t * 0.00075) % 1;
+    const rad = 28 + pulse * (live ? 26 + bass * 8 : 20);
+    const arcAlpha = (1 - pulse) * (live ? 0.24 + bass * 0.32 : st.hover ? 0.34 : 0.16);
+    if (arcAlpha > 0.02) {
+      f.strokeStyle = `rgba(125, 211, 252, ${arcAlpha.toFixed(3)})`;
+      f.lineWidth = live ? 1.35 : 1.05;
+      [-1, 1].forEach((side) => {
+        f.beginPath();
+        const a0 = side > 0 ? -0.55 : Math.PI - 0.55;
+        const a1 = side > 0 ? 0.55 : Math.PI + 0.55;
+        f.arc(cx, mistY + 3, rad, a0, a1);
+        f.stroke();
+      });
     }
   } else {
-    // Expanded cowl mode (media / tools / notifs): dark halftone outer Bat-ears integrated into pill corners
+    // Expanded cowl mode (media / tools / notifs): dark halftone outer Bat-ears + electric cyan corner glints
     [-1, 1].forEach((side) => {
       const ox = side < 0 ? lx + 1.5 : rx - 1.5;
-      const tipX = ox - side * 1.8;
-      const innerX = ox - side * 14;
-      const rootY = topY + 9;
+      const tipX = ox - side * 2.2;
+      const innerX = ox - side * 15;
+      const rootY = topY + 10;
       const grad = f.createLinearGradient(tipX, earTipY, innerX, rootY);
-      grad.addColorStop(0, '#1e2632');
+      grad.addColorStop(0, '#222b3a');
       grad.addColorStop(0.55, '#0b0e14');
       grad.addColorStop(1, '#040507');
       f.beginPath();
@@ -1987,8 +2005,8 @@ function drawBatman(t, dt, on, live) {
       f.lineTo(ox - side * 0.4, topY + 1.5);
       f.lineTo(tipX, earTipY);
       f.lineTo(innerX, topY + 1.5);
-      f.strokeStyle = 'rgba(203, 213, 225, 0.5)';
-      f.lineWidth = 1.05;
+      f.strokeStyle = live ? `rgba(125, 211, 252, ${(0.45 + bass * 0.42).toFixed(3)})` : 'rgba(186, 230, 253, 0.56)';
+      f.lineWidth = 1.15;
       f.lineJoin = 'round';
       f.stroke();
     });
