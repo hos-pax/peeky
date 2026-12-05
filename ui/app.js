@@ -131,6 +131,7 @@ function refreshPillBox() {
   }
 }
 window.addEventListener('resize', refreshPillBox);
+island.addEventListener('transitionend', (e) => { if (e.propertyName === 'width' || e.propertyName === 'transform') refreshPillBox(); });
 
 let rafLoopPending = false, idleSettled = false, tuckSettled = false;
 function wakeVisuals() {
@@ -182,7 +183,7 @@ function updateTuck() {
     glow.classList.toggle('off', tucked);
     if (tucked && st.hover) { st.hover = false; island.classList.remove('hover'); syncMouse(); }
     if (tucked) window.qazi.setPillWidth(0);
-    if (!tucked) { evalHover(st.cx, st.cy); wakeVisuals(); requestAnimationFrame(refreshPillBox); }
+    if (!tucked) { evalHover(st.cx, st.cy); wakeVisuals(); }
   }
   const lyrBtn = $('#b-lyr');
   if (lyrBtn) lyrBtn.classList.toggle('active', !!(st.stackOpen && st.stackKind === 'lyrics'));
@@ -228,7 +229,6 @@ function render() {
     pillBox.width = w; pillBox.left = (vw - w) * 0.5; pillBox.right = pillBox.left + w; pillBox.cx = vw * 0.5;
     window.qazi.setPillWidth(w);
     wakeVisuals();
-    requestAnimationFrame(refreshPillBox);
     if (sideN) placeSide();
   }
 }
@@ -2933,7 +2933,7 @@ function drawGlassGL(t, dt) {
   }
   glCleared = false;
   const dpr = 1;
-  const w = Math.max(70, Math.round(pillBox.width || 84)), h = Math.max(30, Math.round(pillBox.height || 36));
+  const w = Math.max(70, island.clientWidth || pillBox.width || 84), h = Math.max(30, island.clientHeight || pillBox.height || 36);
   const bw = Math.round(w * dpr), bh = Math.round(h * dpr);
   if (glassC.width !== bw || glassC.height !== bh) { glassC.width = bw; glassC.height = bh; }
   const g = glCtx;
@@ -3238,7 +3238,7 @@ $$('[data-act]').forEach((b) => b.addEventListener('click', async () => {
   }
   if (a === 'mon') { setStack(!(st.stackOpen && st.stackKind === 'mon'), 'mon'); return; }
   if (a === 'beam') { setStack(!(st.stackOpen && st.stackKind === 'beam'), 'beam'); return; }
-  if (a === 'timer') { setStack(false); st.manual = 'timer'; render(); return; }
+  if (a === 'timer') { setStack(false); st.manual = 'timer'; st.holdUntil = Date.now() + 5000; render(); return; }
   if (a === 'settings') { setStack(!(st.stackOpen && st.stackKind === 'settings'), 'settings'); return; }
   if (a === 'notes') { if (st.stackOpen && st.stackKind === 'notes') setStack(false); else quickNote(); return; }
   if (a === 'vault') { setStack(!(st.stackOpen && st.stackKind === 'vault'), 'vault'); return; }
@@ -3416,6 +3416,7 @@ function nudge(dir) {
 $$('.tm-chip[data-min]').forEach((b) => b.addEventListener('click', () => {
   const min = clamp(Number(b.dataset.min) || 25, 1, 180);
   sfx.tick();
+  st.holdUntil = Date.now() + 4000;
   timer.running = false; timer.done = false;
   timer.left = min * 60000; timer.total = timer.left;
   tick(true); render();
@@ -3423,15 +3424,17 @@ $$('.tm-chip[data-min]').forEach((b) => b.addEventListener('click', () => {
 const tmAmb = $('#tm-amb');
 if (tmAmb) tmAmb.addEventListener('click', () => {
   sfx.tick();
+  st.holdUntil = Date.now() + 4000;
   const order = ['off', 'brown', 'rain'];
   const next = order[(order.indexOf(st.ambientMode) + 1) % order.length];
   setAmbientSound(next);
   syncTimerChips();
 });
-$('#tm-minus').addEventListener('click', () => { sfx.tick(); nudge(-1); tick(true); });
-$('#tm-plus').addEventListener('click', () => { sfx.tick(); nudge(1); tick(true); });
+$('#tm-minus').addEventListener('click', () => { sfx.tick(); st.holdUntil = Date.now() + 4000; nudge(-1); tick(true); });
+$('#tm-plus').addEventListener('click', () => { sfx.tick(); st.holdUntil = Date.now() + 4000; nudge(1); tick(true); });
 $('#tm-start').addEventListener('click', () => {
   sfx.tick();
+  st.holdUntil = Date.now() + 3000;
   if (timer.running) { timer.left = Math.max(0, timer.endAt - Date.now()); timer.running = false; }
   else {
     if (timer.left <= 0) timer.left = 25 * 60000;
@@ -3440,7 +3443,7 @@ $('#tm-start').addEventListener('click', () => {
   }
   tick(true); render();
 });
-$('#tm-reset').addEventListener('click', () => { sfx.tick(); timer.running = false; timer.done = false; timer.left = 25 * 60000; timer.total = 25 * 60000; tick(true); render(); });
+$('#tm-reset').addEventListener('click', () => { sfx.tick(); st.holdUntil = Date.now() + 3000; timer.running = false; timer.done = false; timer.left = 25 * 60000; timer.total = 25 * 60000; tick(true); render(); });
 syncTimerChips();
 
 // ------------------------------------------------------------ one line of typing on the pill

@@ -1121,9 +1121,10 @@ fn handle_webhook_conn(mut stream: std::net::TcpStream) {
                 }
             }
         }
-        if !forbidden && !bad_headers && (req_line.starts_with("POST /peeky") || req_line.starts_with("POST /notify")) && content_len > 0 {
+        if !bad_headers && content_len > 0 {
             let mut buf = vec![0u8; content_len];
-            if reader.read_exact(&mut buf).is_ok() {
+            let read_ok = reader.read_exact(&mut buf).is_ok();
+            if !forbidden && read_ok && (req_line.starts_with("POST /peeky") || req_line.starts_with("POST /notify")) {
                 serde_json::from_slice::<Value>(&buf).ok()
             } else {
                 None
