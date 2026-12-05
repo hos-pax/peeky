@@ -109,6 +109,7 @@ window.qazi = {
   lyricsSearch: (query, durMs) => invoke('lyrics_search', { query, durMs: Number(durMs) || 0 }).catch(() => []),
   lyricsPick: (key, id) => invoke('lyrics_pick', { key, id: Number(id) || 0 }).catch(() => false),
   lyricsOffset: (key, offsetMs) => invoke('lyrics_offset', { key, offsetMs: Math.round(Number(offsetMs) || 0) }).catch(() => false),
+  lyricsProbe: (raw) => invoke('lyrics_probe', { raw: String(raw || '') }).catch(() => ({ count: 0, lines: [] })),
 
   audioOutputs: () => invoke('audio_outputs').catch(() => []),
   audioSetOutput: (id) => invoke('audio_set_output', { id }).catch(() => false),

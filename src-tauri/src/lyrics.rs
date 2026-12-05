@@ -18,10 +18,18 @@ static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 const CACHE_TTL_HIT_MS: u64 = 14 * 24 * 3600 * 1000;
 const CACHE_TTL_MISS_MS: u64 = 6 * 3600 * 1000;
 
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct LyricWord {
+    pub ms: u64,
+    pub text: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LyricLine {
     pub ms: u64,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<LyricWord>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -29,6 +37,8 @@ pub struct CachedLyrics {
     pub key: String,
     pub track: String,
     pub artist: String,
+    #[serde(default)]
+    pub dur_ms: u64,
     #[serde(default)]
     pub synced: Vec<LyricLine>,
     #[serde(default)]
@@ -105,7 +115,7 @@ pub fn build_smart_timed_lines(plain: &str, dur_ms: u64) -> Vec<LyricLine> {
     let mut acc = 0.0;
     for (text, w) in weights {
         let ms = start_ms + ((acc / total_w) * span_ms).round() as u64;
-        out.push(LyricLine { ms, text });
+        out.push(LyricLine { ms, text, words: Vec::new() });
         acc += w;
     }
     out
@@ -334,9 +344,10 @@ pub fn normalize_meta(raw_title: &str, raw_artist: &str) -> (String, String) {
     (title, artist)
 }
 
-/// Parses `[mm:ss.xx]` or `[mm:ss.xxx]` LRC lines (including multi-tag lines) sorted by timestamp.
+/// Parses `[mm:ss.xx]` or `[mm:ss.xxx]` LRC lines, `[offset:+/-ms]` metadata, and optional Enhanced LRC `<mm:ss.xx>word` timestamps.
 pub fn parse_lrc(raw: &str) -> Vec<LyricLine> {
-    let mut lines = Vec::new();
+    let mut lrc_offset_ms: i64 = 0;
+    let mut raw_lines: Vec<LyricLine> = Vec::new();
     for src in raw.lines() {
         let mut rest = src.trim();
         let mut stamps = Vec::new();
@@ -347,7 +358,12 @@ pub fn parse_lrc(raw: &str) -> Vec<LyricLine> {
                 stamps.push(ms);
                 rest = &rest[end + 1..];
             } else {
-                // metadata tag like [ar:...] or [ti:...]
+                let low = tag.trim().to_ascii_lowercase();
+                if let Some(val_s) = low.strip_prefix("offset:") {
+                    if let Ok(v) = val_s.trim().trim_start_matches('+').parse::<i64>() {
+                        lrc_offset_ms = v.clamp(-60_000, 60_000);
+                    }
+                }
                 rest = "";
                 break;
             }
@@ -355,15 +371,42 @@ pub fn parse_lrc(raw: &str) -> Vec<LyricLine> {
         if stamps.is_empty() {
             continue;
         }
-        let cleaned = strip_inline_word_tags(rest).trim().to_string();
-        for ms in stamps {
-            lines.push(LyricLine {
-                ms,
+        let line_base = stamps[0];
+        let (cleaned, words) = parse_inline_word_tags(line_base, rest);
+        for (si, ms) in stamps.iter().enumerate() {
+            raw_lines.push(LyricLine {
+                ms: *ms,
                 text: cleaned.clone(),
+                words: if si == 0 && stamps.len() == 1 { words.clone() } else { Vec::new() },
             });
         }
     }
-    lines.sort_by_key(|l| l.ms);
+
+    // Apply LRC [offset:+/-ms] convention: positive offset displays lyrics sooner (subtract from timestamps).
+    if lrc_offset_ms != 0 {
+        let shift = |ms: u64| -> u64 { (ms as i64 - lrc_offset_ms).max(0) as u64 };
+        for line in &mut raw_lines {
+            line.ms = shift(line.ms);
+            for w in &mut line.words {
+                w.ms = shift(w.ms);
+            }
+        }
+    }
+
+    raw_lines.sort_by(|a, b| a.ms.cmp(&b.ms).then_with(|| a.text.is_empty().cmp(&b.text.is_empty())));
+    // Deduplicate redundant empty beats or exact-duplicate timestamps
+    let mut lines: Vec<LyricLine> = Vec::with_capacity(raw_lines.len());
+    for l in raw_lines {
+        if let Some(prev) = lines.last() {
+            if prev.ms == l.ms && (prev.text == l.text || l.text.is_empty()) {
+                continue;
+            }
+            if prev.text.is_empty() && l.text.is_empty() {
+                continue;
+            }
+        }
+        lines.push(l);
+    }
     lines
 }
 
@@ -387,19 +430,81 @@ fn parse_lrc_stamp(tag: &str) -> Option<u64> {
     Some((mm * 60 + ss) * 1000 + frac_ms)
 }
 
-fn strip_inline_word_tags(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut in_angle = false;
-    for ch in s.chars() {
-        if ch == '<' {
-            in_angle = true;
-        } else if ch == '>' && in_angle {
-            in_angle = false;
-        } else if !in_angle {
-            out.push(ch);
+fn parse_inline_word_tags(line_ms: u64, raw: &str) -> (String, Vec<LyricWord>) {
+    let mut plain = String::with_capacity(raw.len());
+    let mut tagged_segments: Vec<(Option<u64>, String)> = Vec::new();
+    let mut cur_stamp: Option<u64> = None;
+    let mut cur_seg = String::new();
+    let mut rest = raw;
+    let mut saw_word_tag = false;
+
+    while let Some(lt) = rest.find('<') {
+        let before = &rest[..lt];
+        plain.push_str(before);
+        cur_seg.push_str(before);
+        let after_lt = &rest[lt + 1..];
+        if let Some(gt) = after_lt.find('>') {
+            let tag = &after_lt[..gt];
+            if let Some(ms) = parse_lrc_stamp(tag) {
+                saw_word_tag = true;
+                if !cur_seg.trim().is_empty() {
+                    tagged_segments.push((cur_stamp, cur_seg.clone()));
+                }
+                cur_seg.clear();
+                cur_stamp = Some(ms);
+            }
+            rest = &after_lt[gt + 1..];
+        } else {
+            plain.push_str(&rest[lt..]);
+            cur_seg.push_str(&rest[lt..]);
+            rest = "";
+            break;
         }
     }
-    out
+    plain.push_str(rest);
+    cur_seg.push_str(rest);
+    if !cur_seg.trim().is_empty() {
+        tagged_segments.push((cur_stamp, cur_seg));
+    }
+
+    let cleaned = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !saw_word_tag {
+        return (cleaned, Vec::new());
+    }
+
+    let mut words = Vec::new();
+    for (i, (stamp_opt, seg)) in tagged_segments.iter().enumerate() {
+        let start_ms = stamp_opt.unwrap_or(line_ms);
+        let toks: Vec<&str> = seg.split_whitespace().collect();
+        if toks.is_empty() {
+            continue;
+        }
+        let next_ms = tagged_segments[i + 1..]
+            .iter()
+            .find_map(|(s, _)| *s)
+            .filter(|&m| m > start_ms);
+        if toks.len() == 1 || next_ms.is_none() {
+            for (wi, t) in toks.iter().enumerate() {
+                words.push(LyricWord {
+                    ms: start_ms + (wi as u64) * 260,
+                    text: (*t).to_string(),
+                });
+            }
+        } else if let Some(end_ms) = next_ms {
+            let span = end_ms - start_ms;
+            let step = span / (toks.len() as u64);
+            for (wi, t) in toks.iter().enumerate() {
+                words.push(LyricWord {
+                    ms: start_ms + step * (wi as u64),
+                    text: (*t).to_string(),
+                });
+            }
+        }
+    }
+    if words.len() < 2 {
+        words.clear();
+    }
+    (cleaned, words)
 }
 
 fn entry_from_lrclib(
@@ -422,14 +527,14 @@ fn entry_from_lrclib(
     } else {
         "none".to_string()
     };
+    let rec_dur_ms = v
+        .get("duration")
+        .and_then(|d| d.as_f64())
+        .map(|s| (s * 1000.0).round() as u64)
+        .filter(|&d| d >= 15_000)
+        .unwrap_or(dur_ms);
     if synced.is_empty() && !plain.is_empty() && !instrumental {
-        let track_dur = v
-            .get("duration")
-            .and_then(|d| d.as_f64())
-            .map(|s| (s * 1000.0).round() as u64)
-            .filter(|&d| d >= 20_000)
-            .unwrap_or(dur_ms);
-        synced = build_smart_timed_lines(&plain, track_dur);
+        synced = build_smart_timed_lines(&plain, rec_dur_ms);
         if !synced.is_empty() {
             timed_mode = "auto".to_string();
         }
@@ -453,6 +558,7 @@ fn entry_from_lrclib(
         key: key.to_string(),
         track,
         artist,
+        dur_ms: rec_dur_ms,
         synced,
         plain,
         instrumental,
@@ -471,21 +577,25 @@ fn score_candidate(v: &Value, norm_track: &str, norm_artist: &str, pri_artist: &
         return -10_000;
     }
     let mut score: i64 = if has_synced {
-        1000
+        1100
     } else if has_plain {
-        400
+        350
     } else {
         100
     };
     if let Some(d_target) = dur_sec {
         if let Some(d_cand) = v.get("duration").and_then(|n| n.as_f64()) {
             let diff = (d_cand.round() as i64 - d_target).abs();
-            if diff <= 3 {
-                score += 600 - diff * 30;
-            } else if diff <= 10 {
-                score += 250 - diff * 15;
-            } else if diff > 30 {
-                score -= 350;
+            if diff <= 1 {
+                score += 950;
+            } else if diff <= 3 {
+                score += 700 - diff * 40;
+            } else if diff <= 7 {
+                score += 300 - diff * 25;
+            } else if diff <= 12 {
+                score += 50;
+            } else if diff > 15 {
+                score -= 600;
             }
         }
     }
@@ -495,12 +605,22 @@ fn score_candidate(v: &Value, norm_track: &str, norm_artist: &str, pri_artist: &
     let na = norm_artist.to_lowercase();
     let np = pri_artist.to_lowercase();
     if !nt.is_empty() && (cand_t == nt || cand_t.contains(&nt) || nt.contains(&cand_t)) {
-        score += 300;
+        score += 320;
     }
     if (!na.is_empty() && (cand_a == na || cand_a.contains(&na) || na.contains(&cand_a)))
         || (!np.is_empty() && (cand_a == np || cand_a.contains(&np) || np.contains(&cand_a)))
     {
-        score += 220;
+        score += 240;
+    }
+    // Penalize remix / live / slowed / sped-up / karaoke variants when user's track doesn't ask for them
+    const VARIANT_TAGS: &[&str] = &[
+        "remix", "live", "slowed", "sped up", "nightcore", "acoustic", "karaoke", "cover", "reverb", "8d", "instrumental",
+    ];
+    for tag in VARIANT_TAGS {
+        if (cand_t.contains(tag) || cand_a.contains(tag)) && !nt.contains(tag) && !na.contains(tag) {
+            score -= 850;
+            break;
+        }
     }
     score
 }
@@ -576,6 +696,7 @@ fn lookup_lyrics_ovh(
         key: key.to_string(),
         track: track.to_string(),
         artist: artist.to_string(),
+        dur_ms,
         synced,
         plain,
         instrumental: false,
@@ -594,18 +715,27 @@ fn lookup_remote(key: &str, raw_title: &str, raw_artist: &str, dur_ms: u64, offs
     let pri_artist = primary_artist(&artist);
     let dur_sec = if dur_ms >= 15_000 { Some((dur_ms / 1000) as i64) } else { None };
     let stamp = sys::now_ms();
+    let mut fallback_plain: Option<CachedLyrics> = None;
 
-    // 1) Exact match on LRCLIB (full artist, then primary lead artist for multi-collab Spotify credits)
+    // 1) Exact match on LRCLIB — accept immediately ONLY if genuinely synced; otherwise keep as fallback & search for synced!
     if let Some(entry) = lookup_lrclib_exact(key, &track, &artist, dur_ms, dur_sec, offset_ms, stamp) {
-        return Some(entry);
+        if entry.timed_mode == "synced" {
+            return Some(entry);
+        }
+        fallback_plain = Some(entry);
     }
     if !pri_artist.is_empty() && pri_artist != artist {
         if let Some(entry) = lookup_lrclib_exact(key, &track, &pri_artist, dur_ms, dur_sec, offset_ms, stamp) {
-            return Some(entry);
+            if entry.timed_mode == "synced" {
+                return Some(entry);
+            }
+            if fallback_plain.is_none() {
+                fallback_plain = Some(entry);
+            }
         }
     }
 
-    // 2) Structured search fallback on LRCLIB (prioritizes primary artist for broader recall)
+    // 2) Structured search fallback on LRCLIB (prioritizes synced + exact duration + primary artist)
     let search_artist = if !pri_artist.is_empty() { &pri_artist } else { &artist };
     let search_url = if !search_artist.is_empty() {
         format!(
@@ -618,7 +748,9 @@ fn lookup_remote(key: &str, raw_title: &str, raw_artist: &str, dur_ms: u64, offs
         format!("https://lrclib.net/api/search?q={}&_t={}", url_encode(&track), stamp)
     };
     if let Some(entry) = best_lrclib_search(&search_url, key, &track, &artist, &pri_artist, dur_ms, dur_sec, offset_ms) {
-        return Some(entry);
+        if entry.timed_mode == "synced" || fallback_plain.is_none() {
+            return Some(entry);
+        }
     }
 
     // 3) Broad single-query fallback (handles flipped Artist - Title or YouTube uploads)
@@ -626,12 +758,28 @@ fn lookup_remote(key: &str, raw_title: &str, raw_artist: &str, dur_ms: u64, offs
         let q = format!("{} {}", search_artist, track);
         let q_url = format!("https://lrclib.net/api/search?q={}&_t={}", url_encode(&q), stamp);
         if let Some(entry) = best_lrclib_search(&q_url, key, &track, &artist, &pri_artist, dur_ms, dur_sec, offset_ms) {
-            return Some(entry);
+            if entry.timed_mode == "synced" || fallback_plain.is_none() {
+                return Some(entry);
+            }
         }
     }
 
-    // 4) Verified secondary source: lyrics.ovh auto-timed fallback when LRCLIB has no coverage
-    lookup_lyrics_ovh(key, &track, search_artist, dur_ms, offset_ms)
+    fallback_plain.or_else(|| lookup_lyrics_ovh(key, &track, search_artist, dur_ms, offset_ms))
+}
+
+/// Re-fetches lyrics once true track duration becomes known (fixes initial 0ms SMTC race).
+pub fn refresh_with_duration(title: &str, artist: &str, key: &str, dur_ms: u64) {
+    if dur_ms < 15_000 {
+        return;
+    }
+    if let Some(cached) = read_cache(key) {
+        let bad_dur = cached.dur_ms < 15_000 || cached.dur_ms.abs_diff(dur_ms) >= 5_000;
+        if bad_dur || cached.timed_mode == "auto" {
+            fetch_async(title, artist, key, dur_ms, true);
+        }
+    } else {
+        fetch_async(title, artist, key, dur_ms, false);
+    }
 }
 
 /// Fetches lyrics for the active track on a background thread (hitting disk cache first, always active).
@@ -659,13 +807,17 @@ pub fn fetch_async(title: &str, artist: &str, key: &str, dur_ms: u64, force: boo
                 CACHE_TTL_HIT_MS
             };
             if age < ttl {
-                let status = if cached.synced.is_empty() && cached.plain.is_empty() && !cached.instrumental {
-                    "none"
-                } else {
-                    "ready"
-                };
-                emit_lyrics(&cached, status);
-                return;
+                // Re-try auto-timed cache if duration was initially unknown (0ms) and now known
+                let needs_dur_fix = cached.timed_mode == "auto" && cached.dur_ms < 15_000 && dur_ms >= 15_000;
+                if !needs_dur_fix {
+                    let status = if cached.synced.is_empty() && cached.plain.is_empty() && !cached.instrumental {
+                        "none"
+                    } else {
+                        "ready"
+                    };
+                    emit_lyrics(&cached, status);
+                    return;
+                }
             }
         }
     }
@@ -704,6 +856,7 @@ pub fn fetch_async(title: &str, artist: &str, key: &str, dur_ms: u64, force: boo
                 key: key_s.clone(),
                 track: t,
                 artist: a,
+                dur_ms,
                 synced: Vec::new(),
                 plain: String::new(),
                 instrumental: false,
@@ -796,4 +949,13 @@ pub fn set_offset(key: &str, offset_ms: i64) -> bool {
     };
     emit_lyrics(&entry, status);
     true
+}
+
+/// Diagnostic probe for LRC parsing (handles [offset:+/-ms], multi-tag & Enhanced <mm:ss.xx> word sync).
+pub fn probe_parse_lrc(raw: &str) -> Value {
+    let lines = parse_lrc(raw);
+    json!({
+        "count": lines.len(),
+        "lines": lines,
+    })
 }

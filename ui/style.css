@@ -338,6 +338,9 @@ body.bright-under #island {
 .lyr-chip:hover { background: rgba(255, 255, 255, .22); color: #fff; }
 .lyr-chip.blue { color: #bae6fd; background: rgba(56, 189, 248, .15); }
 .lyr-chip svg { width: 12px; height: 12px; }
+.lyr-badge { font-size: 9.5px; font-weight: 700; padding: 2px 6px; border-radius: 8px; flex: none; letter-spacing: .02em; }
+.lyr-badge.synced { background: rgba(52, 211, 153, .18); color: #6ee7b7; }
+.lyr-badge.auto { background: rgba(251, 191, 36, .18); color: #fde68a; }
 .lyr-off { font-size: 10px; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .64); min-width: 30px; text-align: center; }
 .lyr-q { display: flex; gap: 5px; margin-bottom: 5px; }
 .lyr-q input { flex: 1; min-width: 0; height: 26px; padding: 0 9px; border-radius: 10px; border: 1px solid rgba(255,255,255,.16); background: rgba(0,0,0,.34); color: #fff; font: inherit; font-size: 12px; outline: none; }

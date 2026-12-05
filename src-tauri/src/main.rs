@@ -332,6 +332,10 @@ async fn lyrics_pick(key: String, id: u64) -> bool {
 fn lyrics_offset(key: String, offset_ms: i64) -> bool {
     lyrics::set_offset(&key, offset_ms)
 }
+#[tauri::command]
+fn lyrics_probe(raw: String) -> Value {
+    lyrics::probe_parse_lrc(&raw)
+}
 #[tauri::command(async)]
 async fn audio_outputs() -> Vec<Value> {
     tauri::async_runtime::spawn_blocking(audio_dev::list_outputs).await.unwrap_or_default()
@@ -563,7 +567,7 @@ fn main() {
             settings_get, settings_set, action, open_url, ocr_done, speedo_cmd, update_check, update_install,
             notes_get, note_save, note_pin, note_fired, note_remove,
             telemetry_get, watchdog_scan, watchdog_clean, watchdog_kill, agy_focus,
-            lyrics_get, lyrics_search, lyrics_pick, lyrics_offset, audio_outputs, audio_set_output, audio_cycle_output,
+            lyrics_get, lyrics_search, lyrics_pick, lyrics_offset, lyrics_probe, audio_outputs, audio_set_output, audio_cycle_output,
             vault_list, vault_generate, vault_save, vault_edit, fg_context, set_mon, beam_start, beam_stop, beam_pick_dir, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out
         ])
         .setup(move |app| {

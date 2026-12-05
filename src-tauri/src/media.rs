@@ -61,7 +61,11 @@ pub struct Media {
     none_sent: bool,
     last_sig: String,
     last_pos: f64,
+    last_rate: f64,
     last_emit: Instant,
+    track_changed_at: Instant,
+    last_lyrics_dur: u64,
+    lyrics_dur_refined: bool,
     force_emit: bool,
 }
 
@@ -73,7 +77,11 @@ impl Media {
             none_sent: false,
             last_sig: String::new(),
             last_pos: -1.0,
+            last_rate: 1.0,
             last_emit: Instant::now(),
+            track_changed_at: Instant::now(),
+            last_lyrics_dur: 0,
+            lyrics_dur_refined: false,
             force_emit: true,
         }
     }
@@ -113,16 +121,23 @@ impl Media {
         let Some(props) = wait(s.TryGetMediaPropertiesAsync(), 4000) else { return };
         let Ok(info) = s.GetPlaybackInfo() else { return };
         let playing = info.PlaybackStatus().map(|v| v == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing).unwrap_or(false);
+        let rate = info
+            .PlaybackRate()
+            .and_then(|r| r.Value())
+            .unwrap_or(1.0);
+        let rate = if rate.is_finite() && (0.25..=4.0).contains(&rate) { rate } else { 1.0 };
         let (mut pos, mut dur) = (0f64, 0f64);
         if let Ok(tl) = s.GetTimelineProperties() {
             let ms = |t: windows::core::Result<windows::Foundation::TimeSpan>| t.map(|v| v.Duration as f64 / 10_000.0).unwrap_or(0.0);
-            pos = ms(tl.Position());
-            dur = ms(tl.EndTime()) - ms(tl.StartTime());
+            let start_ms = ms(tl.StartTime());
+            let end_ms = ms(tl.EndTime());
+            pos = (ms(tl.Position()) - start_ms).max(0.0);
+            dur = (end_ms - start_ms).max(0.0);
             if playing && dur > 0.0 {
                 let upd = tl.LastUpdatedTime().map(|d| d.UniversalTime).unwrap_or(0);
                 let since = (filetime_now() - upd) as f64 / 10_000.0;
-                if upd > 0 && since > 0.0 && since < 86_400_000.0 {
-                    pos += since;
+                if upd > 0 && since > 0.0 && since < 3_600_000.0 {
+                    pos += since * rate;
                 }
                 pos = pos.min(dur);
             }
@@ -139,33 +154,52 @@ impl Media {
         let can_seek = dur > 0.0 && info.Controls().and_then(|c| c.IsPlaybackPositionEnabled()).unwrap_or(false);
         let pos_r = pos.round();
         let dur_r = dur.max(0.0).round();
-        let sig = format!("{key}|{playing}|{kind}|{can_seek}|{dur_r}");
+        let rate_sig = (rate * 100.0).round() as i64;
+        let sig = format!("{key}|{playing}|{kind}|{can_seek}|{dur_r}|{rate_sig}");
         let expected = if playing {
-            self.last_pos + self.last_emit.elapsed().as_millis() as f64
+            self.last_pos + self.last_emit.elapsed().as_millis() as f64 * self.last_rate
         } else {
             self.last_pos
         };
-        let jumped = self.last_pos < 0.0 || (pos_r - expected).abs() > 1200.0;
-        let heartbeat = playing && self.last_emit.elapsed() >= Duration::from_secs(3);
+        let track_changed = key != self.last_key;
+        if track_changed {
+            self.track_changed_at = Instant::now();
+            self.last_lyrics_dur = 0;
+            self.lyrics_dur_refined = false;
+        }
+        let drift_limit = if self.track_changed_at.elapsed() < Duration::from_secs(4) { 240.0 } else { 350.0 };
+        let jumped = self.last_pos < 0.0 || (pos_r - expected).abs() > drift_limit;
+        let heartbeat = playing && self.last_emit.elapsed() >= Duration::from_millis(1000);
         if self.force_emit || sig != self.last_sig || jumped || heartbeat {
             sys::helper(json!({
                 "t": "media", "active": true, "title": title, "artist": artist, "playing": playing, "kind": kind,
-                "canSeek": can_seek, "pos": pos_r, "dur": dur_r, "app": app, "key": key,
+                "canSeek": can_seek, "pos": pos_r, "dur": dur_r, "rate": rate, "app": app, "key": key,
             }));
             self.last_sig = sig;
             self.last_pos = pos_r;
+            self.last_rate = rate;
             self.last_emit = Instant::now();
             self.force_emit = false;
         }
         self.none_sent = false;
-        if key != self.last_key {
+        let app_low = app.to_lowercase();
+        let pure_player = app_low.contains("vlc") || app_low.contains("mpc") || app_low.contains("mpv") || app_low.contains("potplayer");
+        let dur_ms = dur_r.max(0.0).round() as u64;
+        if track_changed {
             self.last_key = key.clone();
             let data = props.Thumbnail().ok().and_then(|t| read_stream(t.OpenReadAsync())).map(|b| sys::b64(&b));
             sys::helper(json!({ "t": "thumb", "key": key, "data": data }));
-            let app_low = app.to_lowercase();
-            let pure_player = app_low.contains("vlc") || app_low.contains("mpc") || app_low.contains("mpv") || app_low.contains("potplayer");
             if !pure_player {
-                crate::lyrics::fetch_async(&title, &artist, &key, dur_r.max(0.0).round() as u64, false);
+                self.last_lyrics_dur = dur_ms;
+                self.lyrics_dur_refined = dur_ms >= 15_000;
+                crate::lyrics::fetch_async(&title, &artist, &key, dur_ms, false);
+            }
+        } else if !pure_player && !self.lyrics_dur_refined && dur_ms >= 15_000 && self.track_changed_at.elapsed() < Duration::from_secs(12) {
+            // Players like Spotify/Chrome often report EndTime 200-700ms after track switch; re-match with true duration!
+            if self.last_lyrics_dur < 15_000 || self.last_lyrics_dur.abs_diff(dur_ms) >= 5_000 {
+                self.last_lyrics_dur = dur_ms;
+                self.lyrics_dur_refined = true;
+                crate::lyrics::refresh_with_duration(&title, &artist, &key, dur_ms);
             }
         }
     }

@@ -192,6 +192,7 @@ function render() {
       if (typeof spawnBatSwarm === 'function') spawnBatSwarm(v !== 'idle');
       if (v !== 'idle' && typeof spawnEdgeSweep === 'function') spawnEdgeSweep(0.85);
     }
+    if (v === 'media') syncLyricLine(false);
     if (typeof glPoke === 'function') glPoke(540);
   }
   document.body.classList.toggle('bat-idle', st.skin === 'batman' && cur === 'idle' && !st.tucked);
@@ -849,34 +850,62 @@ function artBeat() {
   clearTimeout(lyrBeatT);
   lyrBeatT = setTimeout(() => art.classList.remove('lyr-beat'), 260);
 }
-function buildPhraseChunks(rawLine, lineStart, lineEnd) {
+function buildPhraseChunks(rawLine, lineStart, lineEnd, rawWords, off) {
   const clean = String(rawLine || '').replace(/\s+/g, ' ').trim();
   if (!clean) return [];
+
+  // Enhanced LRC (<mm:ss.xx>word): use exact per-word timestamps directly
+  if (Array.isArray(rawWords) && rawWords.length >= 2) {
+    const n = rawWords.length;
+    const k = clamp(Math.ceil(n / 3), 1, Math.max(1, Math.floor(n / 2) || 1));
+    const q = Math.floor(n / k), rem = n % k;
+    const out = [];
+    let idx = 0;
+    for (let i = 0; i < k; i++) {
+      const take = q + (i < rem ? 1 : 0);
+      const slice = rawWords.slice(idx, idx + take);
+      idx += take;
+      if (!slice.length) continue;
+      const wMs = slice.map((w) => Math.max(0, (Number(w.ms) || 0) + (Number(off) || 0)));
+      const sMs = i === 0 ? Math.min(lineStart, wMs[0]) : wMs[0];
+      const nextChunkFirst = idx < n ? Math.max(0, (Number(rawWords[idx].ms) || 0) + (Number(off) || 0)) : lineEnd;
+      const eMs = i === k - 1 ? Math.max(sMs + 450, lineEnd) : Math.max(sMs + 400, nextChunkFirst);
+      out.push({ words: slice.map((w) => w.text), wMs, start: sMs, end: eMs, beamEnd: eMs });
+    }
+    if (out.length) return out;
+  }
+
   const words = clean.split(' ').filter(Boolean);
   const n = words.length;
+  // Cap vocal span when a long instrumental gap separates lines so words finish while sung, not minutes later
+  const estVocalSpan = clamp(clean.length * 90 + 1350, 1700, 7200);
+  const fullSpan = Math.max(600, lineEnd - lineStart);
+  const vocalEnd = fullSpan > estVocalSpan + 2400 ? lineStart + estVocalSpan : lineEnd;
+  const span = Math.max(600, vocalEnd - lineStart);
+
   if (n <= 3 || (n === 4 && clean.length <= 26)) {
-    return [{ words, start: lineStart, end: lineEnd }];
+    return [{ words, start: lineStart, end: lineEnd, beamEnd: vocalEnd }];
   }
   const byCount = Math.ceil(n / 3);
   const byChars = Math.ceil(clean.length / 26);
   const k = clamp(Math.max(byCount, byChars), 2, Math.max(2, Math.floor(n / 2)));
   const q = Math.floor(n / k), rem = n % k;
   const groups = [];
-  let off = 0;
+  let offW = 0;
   for (let i = 0; i < k; i++) {
     const take = q + (i < rem ? 1 : 0);
-    groups.push(words.slice(off, off + take));
-    off += take;
+    groups.push(words.slice(offW, offW + take));
+    offW += take;
   }
   const weights = groups.map((cw) => cw.reduce((s, w) => s + Math.max(2, w.length) + 1.8, 0));
   const totalW = Math.max(1, weights.reduce((a, b) => a + b, 0));
-  const span = Math.max(600, lineEnd - lineStart);
   let acc = 0;
   return groups.map((cw, ci) => {
     const sMs = lineStart + (acc / totalW) * span;
     acc += weights[ci];
-    const eMs = ci === groups.length - 1 ? lineEnd : lineStart + (acc / totalW) * span;
-    return { words: cw, start: sMs, end: eMs };
+    const bEnd = lineStart + (acc / totalW) * span;
+    const eMs = ci === groups.length - 1 ? lineEnd : bEnd;
+    return { words: cw, start: sMs, end: eMs, beamEnd: bEnd };
   });
 }
 function resetLyrics(key, title, artist) {
@@ -922,10 +951,11 @@ function syncLyricLine(forceUi) {
   }
   const curStart = idx >= 0 ? arr[idx].ms + off : 0;
   const nextStart = idx + 1 < arr.length ? arr[idx + 1].ms + off : Math.max(curStart + 4200, st.media.dur || curStart + 4200);
-  const lineKey = `${l.key}|${idx}|${off}|${curStart}|${nextStart}`;
+  const curWords = idx >= 0 && Array.isArray(arr[idx].words) ? arr[idx].words : null;
+  const lineKey = `${l.key}|${idx}|${off}|${curStart}|${nextStart}|${curWords ? curWords.length : 0}`;
   if (lyrChunkCache.key !== lineKey) {
     const rawLine = idx >= 0 ? (arr[idx].text || '').trim() : '';
-    lyrChunkCache = { key: lineKey, chunks: buildPhraseChunks(rawLine, curStart, nextStart) };
+    lyrChunkCache = { key: lineKey, chunks: buildPhraseChunks(rawLine, curStart, nextStart, curWords, off) };
   }
   const chunks = lyrChunkCache.chunks;
   let ci = 0;
@@ -937,7 +967,8 @@ function syncLyricLine(forceUi) {
   const chunkKey = `${lineKey}#${ci}`;
   const chunkStart = activeChunk ? activeChunk.start : curStart;
   const chunkEnd = activeChunk ? activeChunk.end : nextStart;
-  const chunkSpan = Math.max(400, chunkEnd - chunkStart);
+  const beamEnd = activeChunk && activeChunk.beamEnd ? activeChunk.beamEnd : chunkEnd;
+  const chunkSpan = Math.max(350, beamEnd - chunkStart);
 
   if (idx !== st.lyricsIdx) {
     st.lyricsIdx = idx;
@@ -1004,13 +1035,19 @@ function syncLyricLine(forceUi) {
     }
   }
 
-  // Real-time word-by-word karaoke beam inside the current 2-4 word phrase
+  // Real-time word-by-word karaoke beam (exact Enhanced LRC timestamps when present, else natural vocal pace)
   if (lyrWordEls.length) {
-    const prog = clamp((pos - chunkStart) / chunkSpan, 0, 0.999);
     let activeW = 0;
-    for (let i = 0; i < lyrWordBounds.length; i++) {
-      if (prog <= lyrWordBounds[i]) { activeW = i; break; }
-      activeW = i;
+    if (activeChunk && Array.isArray(activeChunk.wMs) && activeChunk.wMs.length === lyrWordEls.length) {
+      for (let i = 0; i < activeChunk.wMs.length; i++) {
+        if (pos >= activeChunk.wMs[i]) activeW = i;
+      }
+    } else {
+      const prog = clamp((pos - chunkStart) / chunkSpan, 0, 0.999);
+      for (let i = 0; i < lyrWordBounds.length; i++) {
+        if (prog <= lyrWordBounds[i]) { activeW = i; break; }
+        activeW = i;
+      }
     }
     if (activeW !== lyrLastWord || forceUi) {
       lyrLastWord = activeW;
@@ -1059,6 +1096,15 @@ function renderLyrics() {
   const meta = document.createElement('span'); meta.className = 'lyr-meta'; meta.dir = 'auto';
   meta.textContent = l.track || st.media.title || 'Lyrics';
   bar.appendChild(meta);
+  if (l.timedMode === 'synced' || l.timedMode === 'auto') {
+    const bd = document.createElement('span');
+    bd.className = 'lyr-badge ' + (l.timedMode === 'synced' ? 'synced' : 'auto');
+    bd.textContent = l.timedMode === 'synced' ? '♪ Synced' : '~ Auto';
+    bd.title = l.timedMode === 'synced'
+      ? 'Exact timestamped lyrics from LRCLIB'
+      : 'Approximate timing from plain lyrics — tap 🔍 to pick a synced version';
+    bar.appendChild(bd);
+  }
 
   if (l.synced && l.synced.length) {
     const nudgeOff = (delta) => {
@@ -1203,8 +1249,11 @@ function onMedia(m) {
     resetLyrics('', '', '');
   } else {
     const justSeeked = Date.now() - (st.seekAt || 0) < 1500 && m.key === was.key;     // the player has not caught up yet
-    st.media = { ...m, at: performance.now(), video: m.kind === 'Video' || VIDEO_APPS.test(m.app || '') };
-    if (justSeeked) { st.media.pos = was.pos; st.media.at = was.at; }
+    const prevUiPos = was.active ? mediaPos() : 0;
+    const sameRate = Number(m.rate || 1) === Number(was.rate || 1);
+    const smallJitter = m.key === was.key && m.playing && was.playing && sameRate && Math.abs((Number(m.pos) || 0) - prevUiPos) < 160;
+    st.media = { ...m, rate: Number(m.rate) || 1, at: performance.now(), video: m.kind === 'Video' || VIDEO_APPS.test(m.app || '') };
+    if (justSeeked || smallJitter) { st.media.pos = was.pos; st.media.at = was.at; }
     if (!st.scrubbing) $('#m-artist').textContent = m.artist || '';
     if (m.key !== was.key) {
       $('#m-title').textContent = m.title || 'Unknown title';
@@ -2859,7 +2908,7 @@ function frameBody(t) {
   skyA += ((look ? 1 : 0) - skyA) * 0.07;
   island.classList.toggle('sky', skyA > 0.4);
   paintSeek();
-  if (cur === 'media' && playing && t - lastLyrSyncT > 48) { lastLyrSyncT = t; syncLyricLine(false); }
+  if (cur === 'media' && playing && t - lastLyrSyncT > 34) { lastLyrSyncT = t; syncLyricLine(false); }
   const hasGlass = glassActive();
   const glAwake = hasGlass && (playing || t < glActiveUntil || hasTopFx || st.pillDrag || mergePullActive);
   const batAwake = lookNow === 'batman' && (playing || t < glActiveUntil || hasTopFx || st.pillDrag);
@@ -2926,7 +2975,7 @@ requestAnimationFrame(frame);
 // thickens into a scrubber: click or drag to jump (only for players that allow it).
 const seekEl = $('#seek'), fmtT = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 60) + ':' + pad(s % 60); };
 let scrubRatio = 0, artistText = '';
-const mediaPos = () => { const m = st.media; return clamp(m.pos + (m.playing ? performance.now() - m.at : 0), 0, m.dur || 0); };
+const mediaPos = () => { const m = st.media; return clamp(m.pos + (m.playing ? (performance.now() - m.at) * (m.rate || 1) : 0), 0, m.dur || 0); };
 function paintSeek() {
   const m = st.media, on = cur === 'media' && m.dur > 0 && !st.tucked;
   if (seekEl.classList.contains('on') !== on) seekEl.classList.toggle('on', on);
