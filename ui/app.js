@@ -130,8 +130,8 @@ function pickView() {
   if (st.game && st.gamePeek) return 'game';
   if (st.typing) return 'input';
   if (dragging()) return 'drop';
-  if (st.notif) return 'notif';
   if (now < st.rescueUntil) return 'rescue';
+  if (st.notif) return 'notif';
   if (now < st.volUntil) return 'vol';
   if (now < st.hudUntil) return 'hud';
   if (st.manual) return st.manual;

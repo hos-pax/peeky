@@ -68,6 +68,7 @@ const FA_WORDS: &[&str] = &[
     "بازی", "گیم", "کانتر", "استیم", "تهران", "ایران", "پول", "قیمت", "خرید", "فروش", "سفارش", "ارسال", "غذا", "چای", "قهوه",
     "هستن", "نیستن", "دارن", "میشد", "باشیم", "ببینم", "ببینیم", "بفهمم", "حواست", "حواسم", "دقیقا", "ساده", "راحت",
     "حساب", "شماره", "اسم", "اسمش", "فامیل", "آدرس", "ایمیل", "پسورد", "اکانت", "پروفایل", "سرور", "پینگ",
+    "کتاب", "کتب", "چشم", "پسر", "دختر", "دلم", "سرم", "نظرت", "بهم", "بهش", "بهت", "ازم", "ازت", "ازش", "انقدر", "صدا", "ثانیه", "صبح", "خانه", "عشق", "خدا", "شما",
 ];
 
 const EN_WORDS: &[&str] = &[
@@ -76,6 +77,7 @@ const EN_WORDS: &[&str] = &[
     "good", "great", "nice", "cool", "best", "better", "bad", "work", "time", "make", "made", "need", "want", "know", "see",
     "look", "here", "there", "now", "then", "more", "most", "some", "many", "much", "only", "also", "very", "well", "back",
     "hello", "hey", "bye", "please", "thanks", "thank", "sorry", "okay", "yes", "nope", "yeah", "sure", "true", "false",
+    "world", "home", "page", "name", "phone", "mail", "email", "link", "system", "project", "folder", "music", "video",
     "null", "none", "void", "const", "let", "var", "function", "return", "import", "export", "async", "await", "class",
     "struct", "enum", "impl", "pub", "fn", "match", "print", "console", "log", "error", "warn", "debug", "info", "data",
     "google", "youtube", "github", "gmail", "instagram", "telegram", "discord", "whatsapp", "spotify", "netflix", "steam",
@@ -83,8 +85,8 @@ const EN_WORDS: &[&str] = &[
     "server", "client", "localhost", "index", "style", "script", "main", "app", "web", "http", "https", "www", "com",
     "test", "build", "run", "fix", "check", "start", "stop", "open", "close", "save", "load", "read", "write", "edit",
     "search", "find", "download", "upload", "install", "update", "login", "logout", "user", "admin", "config", "settings",
-    "window", "screen", "music", "lyrics", "video", "audio", "sound", "file", "folder", "path", "text", "copy", "paste",
-    "chat", "message", "reply", "send", "help", "code", "game", "play", "player", "match", "team", "ping", "fps", "gpu",
+    "window", "screen", "lyrics", "audio", "sound", "file", "path", "text", "copy", "paste",
+    "chat", "message", "reply", "send", "help", "code", "game", "play", "player", "team", "ping", "fps", "gpu",
     "cpu", "ram", "vram", "temp", "keyboard", "mouse", "monitor", "batman", "dark", "light", "theme", "glass", "status",
 ];
 
@@ -274,6 +276,9 @@ fn looks_like_valid_english_word(raw: &str) -> bool {
         "th", "he", "in", "er", "an", "re", "on", "at", "en", "nd", "ti", "es", "or", "te", "of", "ed", "is", "it",
         "al", "ar", "st", "to", "nt", "ng", "se", "ha", "as", "ou", "io", "le", "ve", "co", "me", "de", "hi", "ri",
         "ro", "ic", "ne", "ea", "ra", "ce", "li", "ch", "ll", "be", "ma", "si", "om", "ur", "sh", "ph", "ck", "oo", "ee",
+        "wo", "rl", "ld", "pl", "gr", "tr", "br", "cr", "fr", "pr", "dr", "cl", "fl", "bl", "sl", "sp", "sm", "sn", "sw",
+        "wh", "qu", "nk", "mp", "rt", "rn", "rm", "rk", "rd", "rs", "ow", "aw", "ew", "ai", "ay", "ey", "oy", "oa", "ie",
+        "ue", "ui", "pe", "ek", "ky", "wa", "gh", "ig", "ot", "un", "uc", "ec", "ac", "ap", "up", "op", "ip",
     ];
     let bytes = trimmed.as_bytes();
     let mut hits = 0usize;
@@ -480,14 +485,22 @@ fn detect_fa_to_en(clean_raw: &str, clean_alt: &str, stricter: bool) -> Option<S
         if rt.chars().any(is_fa_diacritic_or_rare_shift) {
             tok_score += 5;
         }
+        // English common vowels/letters e(ث), w(ص), y(غ), z(ظ), q(ض), b(ذ) rarely cluster in everyday Persian
+        if rt.chars().any(|c| matches!(c, 'ث' | 'ض' | 'ص' | 'ذ' | 'ظ' | 'غ')) {
+            tok_score += 2;
+        }
         let lower_at = at.to_ascii_lowercase();
         if en_dict().contains(lower_at.as_str()) || (lower_at.len() >= 3 && en_abbr().contains(lower_at.as_str())) {
             tok_score += 7;
         } else if looks_like_valid_english_word(at) {
-            tok_score += 4;
-            // Penalty if original looks plausibly Persian anyway
-            if persian_token_plausibility(rt) >= 4 {
-                tok_score -= 5;
+            let fa_p = persian_token_plausibility(rt);
+            if at.len() >= 4 && fa_p < 4 {
+                tok_score += 5;
+            } else {
+                tok_score += 3;
+                if fa_p >= 4 {
+                    tok_score -= 5;
+                }
             }
         } else {
             tok_score -= 5;
