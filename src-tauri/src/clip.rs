@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use windows::core::w;
-use windows::Win32::Foundation::{HANDLE, HGLOBAL};
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
@@ -78,11 +78,16 @@ unsafe fn set_bytes(fmt: u32, data: &[u8]) -> bool {
     let Ok(g) = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1)) else { return false };
     let p = GlobalLock(g);
     if p.is_null() {
+        let _ = GlobalFree(Some(g));
         return false;
     }
     std::ptr::copy_nonoverlapping(data.as_ptr(), p as *mut u8, data.len());
     let _ = GlobalUnlock(g);
-    SetClipboardData(fmt, Some(HANDLE(g.0))).is_ok()
+    if SetClipboardData(fmt, Some(HANDLE(g.0))).is_err() {
+        let _ = GlobalFree(Some(g));
+        return false;
+    }
+    true
 }
 fn utf16_bytes(text: &str) -> Vec<u8> {
     text.encode_utf16().chain(std::iter::once(0)).flat_map(|c| c.to_le_bytes()).collect()
@@ -351,6 +356,15 @@ fn add(body: Body) {
     changed_state(&mut st, false);
 }
 
+fn safe_img_filename(n: &str) -> bool {
+    !n.is_empty()
+        && !n.contains('/')
+        && !n.contains('\\')
+        && !n.contains("..")
+        && n.ends_with(".png")
+        && std::path::Path::new(n).file_name().and_then(|x| x.to_str()) == Some(n)
+}
+
 pub fn load() {
     let mut st = STATE.lock().unwrap();
     let Ok(text) = std::fs::read_to_string(file()) else { return };
@@ -359,7 +373,12 @@ pub fn load() {
     for (i, v) in list.into_iter().enumerate() {
         let body = match &v {
             Value::String(t) if !t.is_empty() => Some(Body::Text(t.clone())),
-            Value::Object(o) => o.get("image").and_then(|n| n.as_str()).and_then(|n| std::fs::read(img_dir().join(n)).ok()).and_then(make_image),
+            Value::Object(o) => o
+                .get("image")
+                .and_then(|n| n.as_str())
+                .filter(|n| safe_img_filename(n))
+                .and_then(|n| std::fs::read(img_dir().join(n)).ok())
+                .and_then(make_image),
             _ => None,
         };
         if let Some(body) = body {

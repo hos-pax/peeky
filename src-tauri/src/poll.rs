@@ -235,12 +235,16 @@ pub fn start() {
             }
             if every("cover", 300) {
                 let mut any_game = false;
+                let mut any_win = false;
+                let mut all_covered = true;
                 for (label, ih) in hit::windows_snapshot() {
                     let s = timed("cover", || cover_state_for(me, ih));
                     if s >= 0 {
+                        any_win = true;
                         let full = timed("full", || foreground_fullscreen_for(me, ih));
                         let game = full && settings::flag("gameStealth") && telemetry::classify_fullscreen_is_game(me, ih);
                         any_game |= game;
+                        all_covered &= s == 1 || full;
                         let s = s + if full { 10 } else { 0 } + if game { 100 } else { 0 };
                         let entry = cover_map.entry(label.clone()).or_insert((-1, -1));
                         // report only once the state has been stable for two polls
@@ -252,6 +256,7 @@ pub fn start() {
                     }
                 }
                 telemetry::set_game_active(any_game);
+                telemetry::set_ambient_paused(any_game || (any_win && all_covered));
                 crate::persian::set_paused(any_game);
             }
             if every("clip", 300) {

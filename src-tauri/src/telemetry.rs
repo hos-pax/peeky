@@ -5,13 +5,13 @@ use std::ffi::c_void;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use windows::core::{s, w, BOOL};
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HMODULE, HWND, LPARAM};
+use windows::Win32::Foundation::{CloseHandle, FreeLibrary, FILETIME, HMODULE, HWND, LPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -54,15 +54,17 @@ fn nvml() -> Option<&'static NvmlApi> {
     static CELL: OnceLock<Option<NvmlApi>> = OnceLock::new();
     CELL.get_or_init(|| unsafe {
         let lib = LoadLibraryW(w!("nvml.dll")).ok()?;
-        let init_p = GetProcAddress(lib, s!("nvmlInit_v2"))?;
+        let Some(init_p) = GetProcAddress(lib, s!("nvmlInit_v2")) else { let _ = FreeLibrary(lib); return None; };
         let init: unsafe extern "C" fn() -> i32 = std::mem::transmute(init_p);
         if init() != 0 {
+            let _ = FreeLibrary(lib);
             return None;
         }
-        let get_h_p = GetProcAddress(lib, s!("nvmlDeviceGetHandleByIndex_v2"))?;
+        let Some(get_h_p) = GetProcAddress(lib, s!("nvmlDeviceGetHandleByIndex_v2")) else { let _ = FreeLibrary(lib); return None; };
         let get_h: unsafe extern "C" fn(u32, *mut *mut c_void) -> i32 = std::mem::transmute(get_h_p);
         let mut dev: *mut c_void = std::ptr::null_mut();
         if get_h(0, &mut dev) != 0 || dev.is_null() {
+            let _ = FreeLibrary(lib);
             return None;
         }
         let temp_fn = GetProcAddress(lib, s!("nvmlDeviceGetTemperature")).map(|p| std::mem::transmute(p));
@@ -114,8 +116,15 @@ const IGNORED_ALERT_STEMS: &[&str] = &[
 ];
 
 static GAME_ACTIVE: AtomicBool = AtomicBool::new(false);
+static AMBIENT_PAUSED: AtomicBool = AtomicBool::new(false);
 pub fn set_game_active(on: bool) {
     GAME_ACTIVE.store(on, SeqCst);
+}
+pub fn is_game_active() -> bool {
+    GAME_ACTIVE.load(SeqCst)
+}
+pub fn set_ambient_paused(paused: bool) {
+    AMBIENT_PAUSED.store(paused, SeqCst);
 }
 
 #[derive(Clone)]
@@ -144,6 +153,8 @@ pub struct TelemetryState {
     last_notified_step: u64,
     last_agent_preview: String,
     last_ambient: Option<[u8; 3]>,
+    last_transcript_meta: (u64, SystemTime),
+    cached_analysis: Option<ConvAnalysis>,
 }
 impl TelemetryState {
     pub fn new() -> Self {
@@ -160,6 +171,8 @@ impl TelemetryState {
             last_notified_step: 0,
             last_agent_preview: String::new(),
             last_ambient: None,
+            last_transcript_meta: (0, UNIX_EPOCH),
+            cached_analysis: None,
         }
     }
 }
@@ -400,7 +413,7 @@ fn read_tail_str(path: &Path, max_bytes: u64) -> Option<String> {
     Some(s)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct ConvAnalysis {
     state: String,
     step: u64,
@@ -559,7 +572,7 @@ fn poll_antigravity(state: &mut TelemetryState) -> (String, Option<String>, Opti
             }
         }
     }
-    let Some((_, conv_dir, conv_id)) = best_conv else {
+    let Some((mt, conv_dir, conv_id)) = best_conv else {
         return ("idle".into(), None, None, false, 0, 0, 0, String::new());
     };
     if conv_id != state.last_agent_conv {
@@ -568,10 +581,32 @@ fn poll_antigravity(state: &mut TelemetryState) -> (String, Option<String>, Opti
         state.agent_settled_polls = 0;
         state.agent_working_since = None;
         state.last_notified_step = 0;
+        state.last_transcript_meta = (0, UNIX_EPOCH);
+        state.cached_analysis = None;
     }
 
-    let Some(a) = analyze_conversation(&conv_dir) else {
-        return ("idle".into(), Some(conv_id), None, false, 0, 0, 0, String::new());
+    let log_p = conv_dir.join(".system_generated").join("logs").join("transcript.jsonl");
+    let cur_meta = std::fs::metadata(&log_p)
+        .ok()
+        .map(|m| (m.len(), m.modified().unwrap_or(mt)))
+        .unwrap_or((0, mt));
+    let cached = if cur_meta.0 > 0 && cur_meta == state.last_transcript_meta {
+        state.cached_analysis.clone().map(|mut a| {
+            a.age_s = SystemTime::now().duration_since(cur_meta.1).map(|d| d.as_secs()).unwrap_or(a.age_s);
+            a
+        })
+    } else {
+        None
+    };
+    let a = if let Some(hit) = cached {
+        hit
+    } else {
+        let Some(fresh) = analyze_conversation(&conv_dir) else {
+            return ("idle".into(), Some(conv_id), None, false, 0, 0, 0, String::new());
+        };
+        state.last_transcript_meta = cur_meta;
+        state.cached_analysis = Some(fresh.clone());
+        fresh
     };
 
     let mut just_finished = false;
@@ -780,6 +815,9 @@ fn sample_backdrop_grid(state: &mut TelemetryState, cx: i32, top_y: i32, pill_w:
 }
 
 fn sample_ambient(state: &mut TelemetryState) {
+    if GAME_ACTIVE.load(SeqCst) || AMBIENT_PAUSED.load(SeqCst) {
+        return;
+    }
     if !settings::flag("chameleonGlass") && !settings::flag("liquidGlass") {
         return;
     }
@@ -1020,6 +1058,94 @@ pub fn kill_pid(pid: u32) -> bool {
 
 // ---------------------------------------------------------------- Localhost Micro-Webhook (127.0.0.1:49152/peeky)
 static WEBHOOK_STARTED: AtomicBool = AtomicBool::new(false);
+static WEBHOOK_CONNS: AtomicUsize = AtomicUsize::new(0);
+const WEBHOOK_MAX_CONNS: usize = 4;
+
+struct WebhookConnGuard;
+impl Drop for WebhookConnGuard {
+    fn drop(&mut self) {
+        WEBHOOK_CONNS.fetch_sub(1, SeqCst);
+    }
+}
+
+fn is_allowed_local_origin(origin: &str) -> bool {
+    let o = origin.trim().to_ascii_lowercase();
+    for prefix in ["http://127.0.0.1", "http://localhost"] {
+        if let Some(rest) = o.strip_prefix(prefix) {
+            if rest.is_empty() || rest.starts_with(':') || rest.starts_with('/') {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn handle_webhook_conn(mut stream: std::net::TcpStream) {
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+    let mut forbidden = false;
+    let mut bad_headers = false;
+    let req_body = {
+        let mut reader = BufReader::new(&stream);
+        let mut req_line = String::new();
+        if reader.read_line(&mut req_line).is_err() || req_line.len() > 1024 {
+            return;
+        }
+        let mut content_len = 0usize;
+        let mut header_lines = 0usize;
+        let mut header_bytes = req_line.len();
+        loop {
+            let mut h = String::new();
+            let Ok(n) = reader.read_line(&mut h) else {
+                bad_headers = true;
+                break;
+            };
+            if n == 0 || h.trim().is_empty() {
+                break;
+            }
+            header_lines += 1;
+            header_bytes += n;
+            if header_lines > 32 || header_bytes > 8192 {
+                bad_headers = true;
+                break;
+            }
+            if let Some((k, v)) = h.split_once(':') {
+                let key = k.trim();
+                let val = v.trim();
+                if key.eq_ignore_ascii_case("origin") && !is_allowed_local_origin(val) {
+                    forbidden = true;
+                } else if key.eq_ignore_ascii_case("sec-fetch-site") && val.eq_ignore_ascii_case("cross-site") {
+                    forbidden = true;
+                } else if key.eq_ignore_ascii_case("content-length") {
+                    content_len = val.parse().unwrap_or(0).min(16_384);
+                }
+            }
+        }
+        if !forbidden && !bad_headers && (req_line.starts_with("POST /peeky") || req_line.starts_with("POST /notify")) && content_len > 0 {
+            let mut buf = vec![0u8; content_len];
+            if reader.read_exact(&mut buf).is_ok() {
+                serde_json::from_slice::<Value>(&buf).ok()
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    };
+    if forbidden {
+        let _ = stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: 25\r\n\r\n{\"ok\":false,\"err\":\"cors\"}");
+        return;
+    }
+    if bad_headers {
+        let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"ok\":false}");
+        return;
+    }
+    if let Some(v) = req_body {
+        sys::helper(json!({ "t": "webhook", "data": v }));
+    }
+    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: 11\r\n\r\n{\"ok\":true}");
+}
+
 pub fn start_webhook() {
     if WEBHOOK_STARTED.swap(true, SeqCst) {
         return;
@@ -1029,40 +1155,17 @@ pub fn start_webhook() {
             return;
         };
         for mut stream in listener.incoming().flatten() {
-            let _ = stream.set_read_timeout(Some(Duration::from_millis(400)));
-            let req_body = {
-                let mut reader = BufReader::new(&stream);
-                let mut req_line = String::new();
-                if reader.read_line(&mut req_line).is_err() {
-                    continue;
-                }
-                let mut content_len = 0usize;
-                loop {
-                    let mut h = String::new();
-                    if reader.read_line(&mut h).is_err() || h.trim().is_empty() {
-                        break;
-                    }
-                    if let Some((k, v)) = h.split_once(':') {
-                        if k.trim().eq_ignore_ascii_case("content-length") {
-                            content_len = v.trim().parse().unwrap_or(0).min(16_384);
-                        }
-                    }
-                }
-                if req_line.starts_with("POST /peeky") && content_len > 0 {
-                    let mut buf = vec![0u8; content_len];
-                    if reader.read_exact(&mut buf).is_ok() {
-                        serde_json::from_slice::<Value>(&buf).ok()
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
-            };
-            if let Some(v) = req_body {
-                sys::helper(json!({ "t": "webhook", "data": v }));
+            let active = WEBHOOK_CONNS.fetch_add(1, SeqCst);
+            if active >= WEBHOOK_MAX_CONNS {
+                WEBHOOK_CONNS.fetch_sub(1, SeqCst);
+                let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
+                let _ = stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 4\r\n\r\nbusy");
+                continue;
             }
-            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 11\r\n\r\n{\"ok\":true}");
+            std::thread::spawn(move || {
+                let _guard = WebhookConnGuard;
+                handle_webhook_conn(stream);
+            });
         }
     });
 }

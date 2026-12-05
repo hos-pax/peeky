@@ -289,7 +289,7 @@ fn update_install() -> bool {
 }
 #[tauri::command]
 fn set_mon(on: bool) {
-    mon::ON.store(on, SeqCst)
+    mon::set_on(on);
 }
 #[tauri::command(async)]
 fn beam_start() -> Value {

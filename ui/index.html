@@ -15,6 +15,7 @@
   <i id="edge"></i>
   <div id="plate"><canvas id="glass-gl"></canvas><canvas id="sky"></canvas></div>
   <i id="flow-line"></i>
+  <i id="tm-prog"></i>
 
   <!-- idle: just the time (or a running countdown) -->
   <div class="view on" data-view="idle">
@@ -29,45 +30,45 @@
     <span id="t-net" class="tag"></span>
     <span id="t-agent" class="agent-chip" title="Antigravity Agent Pulse — Click to focus"></span>
     <span class="sep"></span>
-    <button class="ib hidden" id="t-track" data-icon="note" title="Back to now playing"></button>
-    <button class="ib" id="t-play" data-icon="play" title="Play / Pause"></button>
-    <button class="ib" data-act="screenshot" data-icon="shot" title="Screenshot"></button>
-    <button class="ib" data-act="ocr" data-icon="scan" title="Grab text from the screen: drag a box around it (Ctrl+Alt+T)"></button>
-    <button class="ib" data-act="clips" id="t-clips" data-icon="clipboard" title="Clipboard history"></button>
-    <button class="ib" data-act="notes" id="t-notes" data-icon="jot" title="Quick note (Ctrl+Alt+N)"></button>
-    <button class="ib" data-act="mon" id="t-mon" data-icon="pulse" title="Processor, memory and network"></button>
-    <button class="ib" data-act="beam" id="t-beam" data-icon="phone" title="Send to phone / get from phone"></button>
-    <button class="ib" data-act="vault" id="t-vault" data-icon="key" title="Passwords"></button>
-    <button class="ib" data-act="watchdog" id="t-watch" data-icon="activity" title="System Telemetry, Watchdog & Focus Soundscape"></button>
-    <button class="ib hidden" data-act="speedo" id="t-speedo" data-icon="shield" title="Speedo VPN"></button>
-    <button class="ib" data-act="timer" data-icon="timer" title="Timer"></button>
-    <button class="ib hidden" data-act="shelf" id="t-shelf" data-icon="tray" draggable="true" title="File shelf — click to see the files, drag this button to take them all"></button>
-    <button class="ib" data-act="inbox" id="t-inbox" data-icon="bell" title="Notifications"></button>
-    <button class="ib hidden" id="t-monitor" data-icon="monitor" title="Move to other monitor (right-click: both)"></button>
-    <button class="ib" data-act="settings" id="t-gear" data-icon="gear" title="Settings"></button>
+    <button class="ib hidden" id="t-track" data-icon="note" title="Back to now playing" aria-label="Back to now playing"></button>
+    <button class="ib" id="t-play" data-icon="play" title="Play / Pause" aria-label="Play / Pause"></button>
+    <button class="ib" data-act="screenshot" data-icon="shot" title="Screenshot" aria-label="Screenshot"></button>
+    <button class="ib" data-act="ocr" data-icon="scan" title="Grab text from the screen: drag a box around it (Ctrl+Alt+T)" aria-label="Grab text from screen"></button>
+    <button class="ib" data-act="clips" id="t-clips" data-icon="clipboard" title="Clipboard history" aria-label="Clipboard history"></button>
+    <button class="ib" data-act="notes" id="t-notes" data-icon="jot" title="Quick note (Ctrl+Alt+N)" aria-label="Quick note"></button>
+    <button class="ib" data-act="mon" id="t-mon" data-icon="pulse" title="Processor, memory and network" aria-label="System monitor"></button>
+    <button class="ib" data-act="beam" id="t-beam" data-icon="phone" title="Send to phone / get from phone" aria-label="Phone beam"></button>
+    <button class="ib" data-act="vault" id="t-vault" data-icon="key" title="Passwords" aria-label="Passwords"></button>
+    <button class="ib" data-act="watchdog" id="t-watch" data-icon="activity" title="System Telemetry, Watchdog & Focus Soundscape" aria-label="System Watchdog"></button>
+    <button class="ib hidden" data-act="speedo" id="t-speedo" data-icon="shield" title="Speedo VPN" aria-label="Speedo VPN"></button>
+    <button class="ib" data-act="timer" data-icon="timer" title="Timer" aria-label="Focus Timer"></button>
+    <button class="ib hidden" data-act="shelf" id="t-shelf" data-icon="tray" draggable="true" title="File shelf — click to see the files, drag this button to take them all" aria-label="File shelf"></button>
+    <button class="ib" data-act="inbox" id="t-inbox" data-icon="bell" title="Notifications" aria-label="Notifications"></button>
+    <button class="ib hidden" id="t-monitor" data-icon="monitor" title="Move to other monitor (right-click: both)" aria-label="Move to other monitor"></button>
+    <button class="ib" data-act="settings" id="t-gear" data-icon="gear" title="Settings" aria-label="Settings"></button>
   </div>
 
   <!-- now playing -->
   <div class="view" data-view="media">
     <div id="art"></div>
     <div class="meta">
-      <div id="m-title">Nothing playing</div>
-      <div id="m-artist"></div>
+      <div id="m-title" dir="auto">Nothing playing</div>
+      <div id="m-artist" dir="auto"></div>
       <div id="m-lyric" dir="auto"><span id="m-lyric-txt"></span></div>
     </div>
     <canvas id="bars" width="60" height="40"></canvas>
     <span id="m-timer"></span>
-    <button class="ib" id="b-prev" data-icon="prev" title="Previous"></button>
-    <button class="ib solid" id="b-play" data-icon="play" title="Play / Pause"></button>
-    <button class="ib" id="b-next" data-icon="next" title="Next"></button>
-    <button class="ib small" id="b-lyr" data-icon="lyrics" title="Synced lyrics (scroll/click lines)"></button>
-    <button class="ib small" id="b-more" data-icon="more" title="Main menu (stays until you switch back to the track)"></button>
+    <button class="ib" id="b-prev" data-icon="prev" title="Previous" aria-label="Previous"></button>
+    <button class="ib solid" id="b-play" data-icon="play" title="Play / Pause" aria-label="Play / Pause"></button>
+    <button class="ib" id="b-next" data-icon="next" title="Next" aria-label="Next"></button>
+    <button class="ib small" id="b-lyr" data-icon="lyrics" title="Synced lyrics (scroll/click lines)" aria-label="Synced lyrics"></button>
+    <button class="ib small" id="b-more" data-icon="more" title="Main menu (stays until you switch back to the track)" aria-label="More options"></button>
   </div>
 
   <!-- incoming notification (same line, replaces whatever is showing) -->
   <div class="view" data-view="notif">
     <div id="n-icon"></div>
-    <span id="n-app" class="dim"></span>
+    <span id="n-app" class="dim" dir="auto"></span>
     <span id="n-title" class="strong" dir="auto"></span>
     <span id="n-body" class="mqbox" dir="auto"><span class="mq"></span></span>
   </div>
@@ -98,17 +99,17 @@
   <!-- files being held: they sit on the pill, side by side, until they are dragged out again -->
   <div class="view" data-view="held">
     <div id="hd-files"></div>
-    <button id="hd-more" class="dim" title="Show all the files"></button>
-    <button class="ib small" id="hd-menu" data-icon="more" title="Put the files away and show the menu (the shelf button brings them back)"></button>
+    <button id="hd-more" class="dim" title="Show all the files" aria-label="Show all held files"></button>
+    <button class="ib small" id="hd-menu" data-icon="more" title="Put the files away and show the menu (the shelf button brings them back)" aria-label="Open menu"></button>
   </div>
 
   <!-- volume HUD -->
   <div class="view" data-view="vol" title="Click to mute · click output chip to switch device">
     <span id="v-icon" class="glyph" data-icon="volume"></span>
-    <span id="v-app" class="dim"></span>
+    <span id="v-app" class="dim" dir="auto"></span>
     <div class="vbar"><i id="v-fill"></i></div>
     <b id="v-num">50</b>
-    <button class="vol-dev hidden" id="v-dev" title="Click to switch audio output (Headphones ⇄ Speakers)"><span id="v-dev-ico" class="glyph" data-icon="headphones"></span><span id="v-dev-name"></span></button>
+    <button class="vol-dev hidden" id="v-dev" title="Click to switch audio output (Headphones ⇄ Speakers)" aria-label="Switch audio output"><span id="v-dev-ico" class="glyph" data-icon="headphones"></span><span id="v-dev-name"></span></button>
   </div>
 
   <!-- compact game telemetry strip (Ctrl+Alt+G in fullscreen games) -->
@@ -117,14 +118,19 @@
     <span id="gm-stats" class="strong">GPU --°C · VRAM --% · CPU --%</span>
   </div>
 
-  <!-- timer -->
+  <!-- timer & quick focus presets -->
   <div class="view" data-view="timer">
     <span class="glyph amber" data-icon="timer"></span>
-    <button class="ib small" id="tm-minus" data-icon="minus" title="Less"></button>
+    <button class="tm-chip" data-min="15" title="15 min Focus" aria-label="15 minute timer">15m</button>
+    <button class="tm-chip" data-min="25" title="25 min Pomodoro" aria-label="25 minute Pomodoro">25m</button>
+    <button class="tm-chip" data-min="45" title="45 min Deep Work" aria-label="45 minute timer">45m</button>
+    <span class="sep"></span>
+    <button class="ib small" id="tm-minus" data-icon="minus" title="Less" aria-label="Decrease timer"></button>
     <span id="tm-time">25:00</span>
-    <button class="ib small" id="tm-plus" data-icon="plus" title="More"></button>
-    <button class="ib solid" id="tm-start" data-icon="play" title="Start / Pause"></button>
-    <button class="ib" id="tm-reset" data-icon="reset" title="Reset"></button>
+    <button class="ib small" id="tm-plus" data-icon="plus" title="More" aria-label="Increase timer"></button>
+    <button class="ib solid" id="tm-start" data-icon="play" title="Start / Pause" aria-label="Start or pause timer"></button>
+    <button class="ib" id="tm-reset" data-icon="reset" title="Reset" aria-label="Reset timer"></button>
+    <button class="tm-chip" id="tm-amb" title="Cycle focus sound (Off / Brown / Rain)" aria-label="Cycle focus sound">Off</button>
   </div>
 
   <!-- one line of typing: a quick note, or the steps of saving a password -->
@@ -132,28 +138,28 @@
     <span id="in-icon" class="glyph"></span>
     <input id="in-text" type="text" spellcheck="false" autocomplete="off" dir="auto">
     <span id="in-hint" class="dim"></span>
-    <button class="ib small" id="in-ok" data-icon="check" title="Keep (Enter)"></button>
-    <button class="ib small" id="in-cancel" data-icon="close" title="Cancel (Esc)"></button>
+    <button class="ib small" id="in-ok" data-icon="check" title="Keep (Enter)" aria-label="Confirm"></button>
+    <button class="ib small" id="in-cancel" data-icon="close" title="Cancel (Esc)" aria-label="Cancel"></button>
   </div>
 
   <!-- a fresh password -->
   <div class="view" data-view="gen">
     <span class="glyph" data-icon="key"></span>
     <span id="g-pass"></span>
-    <button class="ib small" id="g-again" data-icon="reset" title="Another one"></button>
-    <button class="ib small" id="g-minus" data-icon="minus" title="Shorter"></button>
+    <button class="ib small" id="g-again" data-icon="reset" title="Another one" aria-label="Generate another password"></button>
+    <button class="ib small" id="g-minus" data-icon="minus" title="Shorter" aria-label="Shorter password"></button>
     <span id="g-len" class="dim">18</span>
-    <button class="ib small" id="g-plus" data-icon="plus" title="Longer"></button>
-    <button class="ib small" id="g-sym" title="Symbols on / off">#</button>
-    <button class="ib solid" id="g-ok" data-icon="check" title="Use it: copies it, then asks where it is for"></button>
-    <button class="ib small" id="g-cancel" data-icon="close" title="Close without saving"></button>
+    <button class="ib small" id="g-plus" data-icon="plus" title="Longer" aria-label="Longer password"></button>
+    <button class="ib small" id="g-sym" title="Symbols on / off" aria-label="Toggle symbols">#</button>
+    <button class="ib solid" id="g-ok" data-icon="check" title="Use it: copies it, then asks where it is for" aria-label="Use generated password"></button>
+    <button class="ib small" id="g-cancel" data-icon="close" title="Close without saving" aria-label="Cancel password generator"></button>
   </div>
 
   <!-- track position: a hairline that becomes a scrubber when the cursor reaches the bottom edge -->
   <div id="seek"><i id="seek-fill"></i><b id="seek-knob"></b></div>
 
   <div id="dots"></div>
-  <div id="flash"></div>
+  <div id="flash" dir="auto"></div>
 </div>
 <canvas id="fx-top" width="700" height="170"></canvas>
 

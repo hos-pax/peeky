@@ -5,7 +5,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -30,7 +30,16 @@ const GONE: u64 = 180_000; // the card is closed and the phone's page has not as
 static SEEN: AtomicU64 = AtomicU64::new(0); // when the phone's page last asked for something
 static PEER_ON: AtomicBool = AtomicBool::new(false); // the page was told a phone is here
 static LINGER: AtomicBool = AtomicBool::new(false); // the card was closed while a phone was connected
+static ACTIVE_CONNS: AtomicUsize = AtomicUsize::new(0);
+const MAX_CONNS: usize = 8;
 const MAX_UP: u64 = 8 * 1024 * 1024 * 1024;
+
+struct ConnGuard;
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        ACTIVE_CONNS.fetch_sub(1, SeqCst);
+    }
+}
 
 /// The address this computer has on the home / office network (not a VPN's, where that can be told apart).
 fn local_ip() -> Option<Ipv4Addr> {
@@ -83,7 +92,7 @@ pub fn start() -> Value {
         }
     };
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
-    let token = store::generate(10, false);
+    let token = store::generate(22, false);
     let url = format!("http://{ip}:{port}/{token}/");
     let Some(qr) = qr_of(&url) else {
         sys::log("beam: could not make the code");
@@ -97,12 +106,21 @@ pub fn start() -> Value {
         let _ = listener.set_nonblocking(true);
         while !flag.load(SeqCst) {
             match listener.accept() {
-                Ok((s, _)) => {
+                Ok((mut s, _)) => {
                     LAST.store(sys::now_ms(), SeqCst);
-                    let key = key.clone();
-                    std::thread::spawn(move || {
+                    let cur = ACTIVE_CONNS.fetch_add(1, SeqCst);
+                    if cur >= MAX_CONNS {
+                        ACTIVE_CONNS.fetch_sub(1, SeqCst);
                         let _ = s.set_nonblocking(false);
-                        handle(s, &key);
+                        reply(&mut s, "503 Service Unavailable", "text/plain", b"busy");
+                        continue;
+                    }
+                    let key = key.clone();
+                    let req_stop = flag.clone();
+                    std::thread::spawn(move || {
+                        let _guard = ConnGuard;
+                        let _ = s.set_nonblocking(false);
+                        handle(s, &key, &req_stop);
                     });
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(80)),
@@ -251,7 +269,7 @@ impl Meter {
     }
 }
 
-fn handle(mut s: TcpStream, token: &str) {
+fn handle(mut s: TcpStream, token: &str, stop_flag: &AtomicBool) {
     let _ = s.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = s.set_write_timeout(Some(Duration::from_secs(30)));
     let Ok(clone) = s.try_clone() else { return };
@@ -333,6 +351,10 @@ fn handle(mut s: TcpStream, token: &str) {
             m.note(0.0, 0);
             let mut buf = vec![0u8; 256 * 1024];
             loop {
+                if stop_flag.load(SeqCst) {
+                    m.end(false);
+                    return;
+                }
                 match file.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => {
@@ -366,7 +388,7 @@ fn handle(mut s: TcpStream, token: &str) {
             let mut m = Meter { name: shown, dir: "in", total: length, done: 0, said: 0 };
             let mut buf = vec![0u8; 256 * 1024];
             let mut left = length;
-            while left > 0 {
+            while left > 0 && !stop_flag.load(SeqCst) {
                 let want = left.min(buf.len() as u64) as usize;
                 match r.read(&mut buf[..want]) {
                     Ok(0) | Err(_) => break,

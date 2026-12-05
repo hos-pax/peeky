@@ -477,7 +477,7 @@ fn detect_fa_to_en(clean_raw: &str, clean_alt: &str, stricter: bool) -> Option<S
             return None;
         }
         // Standard Persian suffix check (e.g. برنامه + ها)
-        if SUFFIXES.iter().any(|s| fa_norm.ends_with(s) && fa_norm.len() > s.len() + 2) {
+        if SUFFIXES.iter().any(|s| fa_norm.ends_with(s) && fa_norm.chars().count() > s.chars().count() + 2) {
             return None;
         }
 
@@ -781,8 +781,10 @@ pub fn push_key_event(msg: KeyMsg) {
 
 /// Replaces the tracked mistyped run in place with `SendInput` Unicode (preserves clipboard) and switches layout.
 pub fn trigger_rescue_now() -> bool {
+    static RESCUE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let _guard = RESCUE_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner());
     let sug = active_slot().lock().unwrap().take();
-    RESCUE_UNTIL_MS.store(0, Ordering::Relaxed);
+    RESCUE_UNTIL_MS.store(0, Ordering::SeqCst);
     let Some(sug) = sug else { return false };
 
     let delete_count = sug.typed_utf16_len.min(64);
@@ -887,6 +889,7 @@ pub fn ensure_watcher_started() {
         let mut last_int = INTERRUPT_SEQ.load(Ordering::Relaxed);
         let mut active_id: u64 = 1;
         let mut last_emitted_raw = String::new();
+        let mut hkl_cache: (Instant, Option<HKL>, Option<HKL>) = (Instant::now() - Duration::from_secs(10), None, None);
 
         loop {
             let ev = match rx.recv_timeout(Duration::from_millis(450)) {
@@ -946,6 +949,7 @@ pub fn ensure_watcher_started() {
                         }
                         last_at = Instant::now();
 
+                        let (src_lang, cur_hkl, stricter) = fg_layout_info(fg);
                         if vk == VK_BACK.0 as u32 {
                             buf.pop();
                             if buf.is_empty() {
@@ -954,7 +958,6 @@ pub fn ensure_watcher_started() {
                                 continue;
                             }
                         } else {
-                            let (src_lang, cur_hkl, _) = fg_layout_info(fg);
                             if src_lang == "other" {
                                 clear_tracker(&mut buf, &mut active_id);
                                 last_emitted_raw.clear();
@@ -969,8 +972,11 @@ pub fn ensure_watcher_started() {
                             let Some(raw_ch) = translate_vk_with_hkl(vk, scan, shift, caps, cur_hkl) else {
                                 continue;
                             };
-                            let target_primary = if src_lang == "en" { 0x29usize } else { 0x09usize };
-                            let alt_ch = find_installed_hkl(target_primary)
+                            if hkl_cache.0.elapsed() >= Duration::from_secs(5) {
+                                hkl_cache = (Instant::now(), find_installed_hkl(0x29), find_installed_hkl(0x09));
+                            }
+                            let target_hkl = if src_lang == "en" { hkl_cache.1 } else { hkl_cache.2 };
+                            let alt_ch = target_hkl
                                 .and_then(|ah| translate_vk_with_hkl(vk, scan, shift, caps, ah))
                                 .unwrap_or_else(|| if src_lang == "en" { en_to_fa_char(raw_ch) } else { fa_to_en_char(raw_ch) });
 
@@ -985,7 +991,6 @@ pub fn ensure_watcher_started() {
                         }
 
                         // Build raw & alt strings from tracked RAM buffer
-                        let (src_lang, _, stricter) = fg_layout_info(fg);
                         let raw_s: String = buf.iter().map(|c| c.raw).collect();
                         let alt_s: String = buf.iter().map(|c| c.alt).collect();
 

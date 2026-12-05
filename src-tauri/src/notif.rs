@@ -5,7 +5,7 @@ use std::ffi::c_void;
 use std::path::Path;
 use std::sync::mpsc;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use windows::core::{w, Interface, GUID, HSTRING, PCSTR};
@@ -35,6 +35,8 @@ pub struct Notifs {
     tg_seen: HashSet<isize>,
     tg_first: bool,
     tg_icon: Option<Option<String>>,
+    tg_pids: Vec<u32>,
+    tg_scan_at: Option<Instant>,
 }
 
 fn texts_of(b: &NotificationBinding) -> Vec<String> {
@@ -57,7 +59,18 @@ impl Notifs {
         if !ok {
             sys::log(&format!("notification access not granted: {:?}", status.map(|s| s.0)));
         }
-        Self { listener, ok, seen: HashSet::new(), first: true, icons: HashMap::new(), tg_seen: HashSet::new(), tg_first: true, tg_icon: None }
+        Self {
+            listener,
+            ok,
+            seen: HashSet::new(),
+            first: true,
+            icons: HashMap::new(),
+            tg_seen: HashSet::new(),
+            tg_first: true,
+            tg_icon: None,
+            tg_pids: Vec::new(),
+            tg_scan_at: None,
+        }
     }
 
     pub fn poll(&mut self) {
@@ -154,13 +167,26 @@ impl Notifs {
         self.tg_icon.clone().flatten()
     }
     pub fn poll_telegram(&mut self) {
-        let pids = processes_named("telegram.exe");
-        if pids.is_empty() {
+        if crate::telemetry::is_game_active() {
+            return;
+        }
+        // Keep previously found Telegram PID(s) warm via cheap handle checks; only snapshot processes every ~10s or when gone.
+        self.tg_pids.retain(|&pid| {
+            sys::exe_of_pid(pid).is_some_and(|e| e.to_ascii_lowercase().ends_with("telegram.exe"))
+        });
+        let need_scan = self.tg_pids.is_empty()
+            && self.tg_scan_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(10));
+        if need_scan {
+            self.tg_pids = processes_named("telegram.exe");
+            self.tg_scan_at = Some(Instant::now());
+        }
+        if self.tg_pids.is_empty() {
             self.tg_seen.clear();
             return;
         }
+        let pids = &self.tg_pids;
         let mut current = HashSet::new();
-        for (h, r) in topmost_tool_windows(&pids) {
+        for (h, r) in topmost_tool_windows(pids) {
             let (w, hgt) = (r.right - r.left, r.bottom - r.top);
             if !(220..=560).contains(&w) || !(48..=190).contains(&hgt) {
                 continue; // popup-sized only
@@ -278,47 +304,75 @@ fn topmost_tool_windows(pids: &[u32]) -> Vec<(HWND, RECT)> {
 }
 
 // ---------------------------------------------------------------- the stored toast (read-only, through the system's own sqlite)
-fn toast_payload(id: i64) -> Option<String> {
-    type Open = unsafe extern "system" fn(*const u8, *mut *mut c_void, i32, *const c_void) -> i32;
-    type Close = unsafe extern "system" fn(*mut c_void) -> i32;
-    type Prepare = unsafe extern "system" fn(*mut c_void, *const u8, i32, *mut *mut c_void, *mut c_void) -> i32;
-    type Step = unsafe extern "system" fn(*mut c_void) -> i32;
-    type Blob = unsafe extern "system" fn(*mut c_void, i32) -> *const u8;
-    type Bytes = unsafe extern "system" fn(*mut c_void, i32) -> i32;
-    unsafe {
+type SqlOpen = unsafe extern "system" fn(*const u8, *mut *mut c_void, i32, *const c_void) -> i32;
+type SqlClose = unsafe extern "system" fn(*mut c_void) -> i32;
+type SqlPrepare = unsafe extern "system" fn(*mut c_void, *const u8, i32, *mut *mut c_void, *mut c_void) -> i32;
+type SqlStep = unsafe extern "system" fn(*mut c_void) -> i32;
+type SqlBlob = unsafe extern "system" fn(*mut c_void, i32) -> *const u8;
+type SqlBytes = unsafe extern "system" fn(*mut c_void, i32) -> i32;
+
+struct SqliteApi {
+    _lib: HMODULE,
+    open: SqlOpen,
+    close: SqlClose,
+    prepare: SqlPrepare,
+    step: SqlStep,
+    finalize: SqlClose,
+    blob: SqlBlob,
+    bytes: SqlBytes,
+}
+unsafe impl Send for SqliteApi {}
+unsafe impl Sync for SqliteApi {}
+
+fn sqlite_api() -> Option<&'static SqliteApi> {
+    static CELL: OnceLock<Option<SqliteApi>> = OnceLock::new();
+    CELL.get_or_init(|| unsafe {
         let lib = LoadLibraryW(w!("winsqlite3.dll")).ok()?;
         macro_rules! sym {
-            ($name:literal, $t:ty) => {
-                std::mem::transmute::<_, $t>(GetProcAddress(lib, PCSTR(concat!($name, "\0").as_ptr()))?)
-            };
+            ($name:literal, $t:ty) => {{
+                let Some(p) = GetProcAddress(lib, PCSTR(concat!($name, "\0").as_ptr())) else {
+                    let _ = FreeLibrary(lib);
+                    return None;
+                };
+                std::mem::transmute::<_, $t>(p)
+            }};
         }
-        let open: Open = sym!("sqlite3_open_v2", Open);
-        let close: Close = sym!("sqlite3_close", Close);
-        let prepare: Prepare = sym!("sqlite3_prepare_v2", Prepare);
-        let step: Step = sym!("sqlite3_step", Step);
-        let finalize: Close = sym!("sqlite3_finalize", Close);
-        let blob: Blob = sym!("sqlite3_column_blob", Blob);
-        let bytes: Bytes = sym!("sqlite3_column_bytes", Bytes);
+        Some(SqliteApi {
+            _lib: lib,
+            open: sym!("sqlite3_open_v2", SqlOpen),
+            close: sym!("sqlite3_close", SqlClose),
+            prepare: sym!("sqlite3_prepare_v2", SqlPrepare),
+            step: sym!("sqlite3_step", SqlStep),
+            finalize: sym!("sqlite3_finalize", SqlClose),
+            blob: sym!("sqlite3_column_blob", SqlBlob),
+            bytes: sym!("sqlite3_column_bytes", SqlBytes),
+        })
+    })
+    .as_ref()
+}
 
+fn toast_payload(id: i64) -> Option<String> {
+    let api = sqlite_api()?;
+    unsafe {
         let file = format!("{}\\Microsoft\\Windows\\Notifications\\wpndatabase.db\0", std::env::var("LOCALAPPDATA").ok()?);
         let mut db = std::ptr::null_mut();
-        if open(file.as_ptr(), &mut db, 1, std::ptr::null()) != 0 {
-            close(db);
+        if (api.open)(file.as_ptr(), &mut db, 1, std::ptr::null()) != 0 {
+            (api.close)(db);
             return None;
         }
         let sql = format!("select Payload from Notification where Id={id}\0");
         let mut st = std::ptr::null_mut();
         let mut res = None;
-        if prepare(db, sql.as_ptr(), -1, &mut st, std::ptr::null_mut()) == 0 {
-            if step(st) == 100 {
-                let (p, n) = (blob(st, 0), bytes(st, 0));
+        if (api.prepare)(db, sql.as_ptr(), -1, &mut st, std::ptr::null_mut()) == 0 {
+            if (api.step)(st) == 100 {
+                let (p, n) = ((api.blob)(st, 0), (api.bytes)(st, 0));
                 if !p.is_null() && n > 0 {
                     res = Some(String::from_utf8_lossy(std::slice::from_raw_parts(p, n as usize)).into_owned());
                 }
             }
-            finalize(st);
+            (api.finalize)(st);
         }
-        close(db);
+        (api.close)(db);
         res
     }
 }

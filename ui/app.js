@@ -97,7 +97,7 @@ const st = {
   face: 'eyes', settings: {}, notes: [], vault: { items: [] }, ctx: {}, lastUser: '',
   vaultQ: '', vaultSel: 0,                         // the search over saved passwords, and the row Enter would copy
   gen: { pass: '', len: 18, symbols: true },
-  skin: 'black', musicTheme: 'sky',                // what the pill wears at rest / while music plays
+  skin: 'black',                                   // what the pill wears at rest
   net: { online: true, vpn: '', proxy: false }, sensors: { mic: [], cam: [] },
   telem: {}, agent: { state: 'idle' }, ambientMode: 'off', caches: null,
   smartCopy: true, hudAct: null, muteClipUntil: 0, react: true, soundFx: true,
@@ -116,7 +116,28 @@ function syncMouse(force) {
 }
 let mouseBeat = 0;
 setInterval(() => { if (mouseSent || ++mouseBeat % 4 === 0) syncMouse(true); }, 500);      // fallback heartbeat; interactive transitions emit immediately
-const timer = { left: 25 * 60000, endAt: 0, running: false, done: false };
+const timer = { left: 25 * 60000, total: 25 * 60000, endAt: 0, running: false, done: false };
+const rmMq = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+let prefersReducedMotion = !!(rmMq && rmMq.matches);
+if (rmMq && rmMq.addEventListener) rmMq.addEventListener('change', (e) => { prefersReducedMotion = e.matches; });
+
+const pillBox = { left: 308, top: 8, width: 84, height: 36, right: 392, bottom: 44, cx: 350, cy: 26 };
+function refreshPillBox() {
+  const r = island.getBoundingClientRect();
+  if (r.width > 0) {
+    pillBox.left = r.left; pillBox.top = r.top; pillBox.width = r.width; pillBox.height = r.height;
+    pillBox.right = r.right; pillBox.bottom = r.bottom;
+    pillBox.cx = (r.left + r.right) * 0.5; pillBox.cy = (r.top + r.bottom) * 0.5;
+  }
+}
+window.addEventListener('resize', refreshPillBox);
+
+let rafLoopPending = false, idleSettled = false, tuckSettled = false;
+function wakeVisuals() {
+  idleSettled = false;
+  tuckSettled = false;
+  if (typeof glPoke === 'function') glPoke(420);
+}
 const views = Object.fromEntries($$('.view').map((v) => [v.dataset.view, v]));
 let cur = 'idle';
 
@@ -155,11 +176,13 @@ function updateTuck() {
   island.classList.toggle('game', st.game && !st.gamePeek);
   if (tucked !== st.tucked) {
     st.tucked = tucked;
+    tuckSettled = false;
+    idleSettled = false;
     island.classList.toggle('tucked', tucked);
     glow.classList.toggle('off', tucked);
     if (tucked && st.hover) { st.hover = false; island.classList.remove('hover'); syncMouse(); }
     if (tucked) window.qazi.setPillWidth(0);
-    if (!tucked) { evalHover(st.cx, st.cy); if (typeof glPoke === 'function') glPoke(480); }
+    if (!tucked) { evalHover(st.cx, st.cy); wakeVisuals(); requestAnimationFrame(refreshPillBox); }
   }
   const lyrBtn = $('#b-lyr');
   if (lyrBtn) lyrBtn.classList.toggle('active', !!(st.stackOpen && st.stackKind === 'lyrics'));
@@ -201,8 +224,11 @@ function render() {
     island.dataset.w = w;
     island.style.width = w + 'px';
     glow.style.width = w + 50 + 'px'; glow.style.marginLeft = -(w + 50) / 2 + 'px';
+    const vw = window.innerWidth || 700;
+    pillBox.width = w; pillBox.left = (vw - w) * 0.5; pillBox.right = pillBox.left + w; pillBox.cx = vw * 0.5;
     window.qazi.setPillWidth(w);
-    if (typeof glPoke === 'function') glPoke(540);
+    wakeVisuals();
+    requestAnimationFrame(refreshPillBox);
     if (sideN) placeSide();
   }
 }
@@ -216,12 +242,30 @@ setInterval(() => {
   if (live || now - renderedAt >= 450) { renderedAt = now; render(); }
 }, 70);
 
-// ------------------------------------------------------------ cursor: hover + specular rim + shake dizzy + click-through
+// ------------------------------------------------------------ cursor: coalesced hover, specular rim, eye gaze, shake dizzy & drag detection
 let shakeLastX = 0, shakeDir = 0, shakeFlips = 0, shakeFirstT = 0, cursorInsideNear = false;
+let lastDown = 0, lostClicks = 0, pressTrack = null;
 window.qazi.onCursor(({ x, y }) => {
   st.cx = x; st.cy = y;
+  if (pressTrack && !st.pillDrag && !st.typing && !st.dragOut) {
+    if (Math.hypot(x - pressTrack.x, y - pressTrack.y) > 7) {
+      clearTimeout(pressTrack.tm);
+      pressTrack = null;
+      suppressClickUntil = Date.now() + 60000;
+      st.pillDrag = true;
+      sfx.grab();
+      window.qazi.pillDragStart();
+    }
+  }
+  if (!st.pillDrag && !mergePullActive && !st.tucked) {
+    const dxG = x - pillBox.cx, dyG = y - pillBox.cy, dG = Math.hypot(dxG, dyG);
+    const k = dG < 420 && dG > 1 ? Math.min(1, dG / 120) : 0;
+    const edgeBias = (st.dualMonitors && Math.abs(dxG) > 320) ? Math.sign(dxG) * 1.8 : 0;
+    face.style.setProperty('--lx', (k ? dxG / dG * 2.4 * k : edgeBias).toFixed(2) + 'px');
+    face.style.setProperty('--ly', (k ? dyG / dG * 1.6 * k : 0).toFixed(2) + 'px');
+  }
   if (!st.tucked) {
-    const r = island.getBoundingClientRect();
+    const r = pillBox;
     if (r.width > 10) {
       const mx = clamp((x - r.left) / r.width, 0, 1);
       const my = clamp((y - r.top) / r.height, 0, 1);
@@ -229,9 +273,9 @@ window.qazi.onCursor(({ x, y }) => {
       island.style.setProperty('--my', (my * 100).toFixed(1) + '%');
       if (typeof glSetMouse === 'function') glSetMouse(mx, my);
     }
-    const dx = x - (r.left + r.right) / 2, dy = y - (r.top + r.bottom) / 2;
+    const dx = x - r.cx, dy = y - r.cy;
     cursorInsideNear = Math.hypot(dx, dy) < 260;
-    if (cursorInsideNear && typeof glPoke === 'function') glPoke(280);
+    if (cursorInsideNear) wakeVisuals();
     if (cur === 'idle' && st.face === 'eyes' && !st.pillDrag && !mergePullActive && Math.hypot(dx, dy) < 170) {
       const mx = x - shakeLastX;
       if (Math.abs(mx) > 10) {
@@ -250,16 +294,16 @@ window.qazi.onCursor(({ x, y }) => {
 });
 function evalHover(x, y) {
   if (x === undefined) return;
-  if (st.tucked) {     // stay click-through; hovering the peeking Batman eyes (y<=12) brings the whole menu out
-    const edgeH = (st.skin === 'batman' && !st.full && !st.game) ? 12 : 4;
-    const inZone = Math.abs(x - window.innerWidth / 2) < 62 && y <= edgeH;
+  if (st.tucked) {     // stay click-through; hovering the peeking Batman eyes (y<=24) or bezel (y<=4) brings the whole menu out
+    const edgeH = (st.skin === 'batman' && !st.full && !st.game) ? 24 : 4;
+    const inZone = Math.abs(x - (window.innerWidth || 700) / 2) < 62 && y <= edgeH;
     if (!inZone) st.peekSince = 0; else if (!st.peekSince) st.peekSince = Date.now();
     return;
   }
   if (hoverNow()) render();
 }
 function hoverNow() {
-  const x = st.cx, y = st.cy, r = island.getBoundingClientRect();
+  const x = st.cx, y = st.cy, r = pillBox;
   const batPadB = document.body.classList.contains('bat-idle') ? 20 : 8;
   const batPadT = document.body.classList.contains('bat-idle') ? 14 : 10;
   let inside = x >= r.left - 6 && x <= r.right + 6 && y >= r.top - batPadT && y <= r.bottom + batPadB;
@@ -272,25 +316,13 @@ function hoverNow() {
   st.hover = inside;
   island.classList.toggle('hover', inside && !st.stackOpen && !st.typing);
   syncMouse();
-  if (inside) st.enteredAt = Date.now(); else st.leftAt = Date.now();
+  if (inside) { st.enteredAt = Date.now(); wakeVisuals(); } else st.leftAt = Date.now();
   return true;
 }
 
 // Every press that Windows delivers to the island is announced here too. If the page's own event for it never
 // arrives (it has happened: the pill looked alive but ignored clicks), the click is carried out anyway.
-let lastDown = 0, lostClicks = 0, pressTrack = null;
 document.addEventListener('pointerdown', () => { lastDown = performance.now(); pressTrack = null; }, true);
-window.qazi.onCursor(({ x, y }) => {
-  if (!pressTrack || st.pillDrag || st.typing || st.dragOut) return;
-  if (Math.hypot(x - pressTrack.x, y - pressTrack.y) > 7) {
-    clearTimeout(pressTrack.tm);
-    pressTrack = null;
-    suppressClickUntil = Date.now() + 60000;
-    st.pillDrag = true;
-    sfx.grab();
-    window.qazi.pillDragStart();
-  }
-});
 window.qazi.onPress(({ x, y }) => {
   const at = performance.now();
   const el = document.elementFromPoint(x, y);
@@ -333,12 +365,14 @@ function stopMarquee(box) {
 }
 function startMarquee(box, brisk) {
   stopMarquee(box);
+  if (prefersReducedMotion) return 0;
   const inner = box.firstElementChild;
   if (!inner || box.scrollWidth - box.clientWidth < 6) return 0;
   box.classList.add('mq-on');
   const over = inner.offsetWidth - box.clientWidth;
   if (over < 1) { stopMarquee(box); return 0; }
-  const rtl = getComputedStyle(box).direction === 'rtl';      // Persian / Arabic text starts at the right
+  const txt = inner.textContent || '';
+  const rtl = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/.test(txt) || box.dir === 'rtl';
   const pass = over / (brisk ? 85 : 42) * 1000, pause = brisk ? 550 : 1100, D = pass + pause * 2;
   const to = `translateX(${rtl ? over : -over}px)`;
   box._anim = inner.animate([
@@ -781,8 +815,10 @@ const THEMES = {
 };
 const palette = DEFAULT_PAL;
 let lookNow = null, lookDrawn = 'sky';
+const cachedThemeCols = { c1: palette[0], c2: palette[1], c3: palette[2], lyr1: '#6a45ff', lyr2: '#9466ff', lyr3: '#c08cff', fx1: '#38bdf8', fx2: '#818cf8', fx3: '#f472b6' };
 function applyPal() {       // the accent colours (glow, switches) follow whatever the pill is wearing
   const p = THEMES[lookNow] ? THEMES[lookNow].pal : THEMES[st.skin] ? THEMES[st.skin].pal : palette;
+  cachedThemeCols.c1 = p[0]; cachedThemeCols.c2 = p[1]; cachedThemeCols.c3 = p[2];
   const r = document.documentElement.style;
   r.setProperty('--c1', p[0]); r.setProperty('--c2', p[1]); r.setProperty('--c3', p[2]);
 }
@@ -792,8 +828,10 @@ const lyrG = lyrCv.getContext('2d', { willReadFrequently: true });
 function setLyricPalette(c1, c2, c3) {
   const r = document.documentElement.style;
   if (!c1) {
+    cachedThemeCols.lyr1 = '#6a45ff'; cachedThemeCols.lyr2 = '#9466ff'; cachedThemeCols.lyr3 = '#c08cff';
     r.removeProperty('--lyr1'); r.removeProperty('--lyr2'); r.removeProperty('--lyr3');
   } else {
+    cachedThemeCols.lyr1 = c1; cachedThemeCols.lyr2 = c2; cachedThemeCols.lyr3 = c3;
     r.setProperty('--lyr1', c1); r.setProperty('--lyr2', c2); r.setProperty('--lyr3', c3);
   }
 }
@@ -1089,6 +1127,8 @@ function renderLyrics() {
     stackList.addEventListener('pointerdown', () => { if (st.stackKind === 'lyrics') st.lyricsUserScrollAt = Date.now(); });
   }
   const prevScroll = stackList.scrollTop;
+  const existingQRow = st.lyricsQueryOpen ? stackList.querySelector('.lyr-q') : null;
+  if (existingQRow) existingQRow.remove();
   stackList.textContent = '';
 
   const l = st.lyrics || {};
@@ -1147,28 +1187,34 @@ function renderLyrics() {
   stackList.appendChild(bar);
 
   if (st.lyricsQueryOpen) {
-    const qRow = document.createElement('div'); qRow.className = 'lyr-q';
-    const inp = document.createElement('input'); inp.type = 'text'; inp.dir = 'auto'; inp.spellcheck = false;
-    inp.placeholder = 'Search song / artist on LRCLIB…';
-    inp.value = `${st.media.artist ? st.media.artist + ' ' : ''}${st.media.title || ''}`.trim();
-    inp.addEventListener('focus', () => holdKeys());
-    inp.addEventListener('blur', () => releaseKeys(false));
-    const go = document.createElement('button'); go.className = 'lyr-chip blue'; go.textContent = lyrSearchBusy ? '…' : 'Find';
-    const runSearch = async () => {
-      const q = inp.value.trim();
-      if (!q || lyrSearchBusy) return;
-      lyrSearchBusy = true; renderLyrics();
-      lyrSearchResults = await window.qazi.lyricsSearch(q, Number(st.media.dur) || 0);
-      lyrSearchBusy = false; renderLyrics();
-    };
-    inp.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); runSearch(); }
-      else if (e.key === 'Escape') { e.preventDefault(); releaseKeys(false); st.lyricsQueryOpen = false; lyrSearchResults = null; renderLyrics(); }
-    });
-    go.addEventListener('click', runSearch);
-    qRow.append(inp, go);
-    stackList.appendChild(qRow);
-    setTimeout(() => inp.focus(), 20);
+    if (existingQRow) {
+      const goBtn = existingQRow.querySelector('button.lyr-chip');
+      if (goBtn) goBtn.textContent = lyrSearchBusy ? '…' : 'Find';
+      stackList.appendChild(existingQRow);
+    } else {
+      const qRow = document.createElement('div'); qRow.className = 'lyr-q';
+      const inp = document.createElement('input'); inp.type = 'text'; inp.dir = 'auto'; inp.spellcheck = false;
+      inp.placeholder = 'Search song / artist on LRCLIB…';
+      inp.value = `${st.media.artist ? st.media.artist + ' ' : ''}${st.media.title || ''}`.trim();
+      inp.addEventListener('focus', () => holdKeys());
+      inp.addEventListener('blur', () => releaseKeys(false));
+      const go = document.createElement('button'); go.className = 'lyr-chip blue'; go.textContent = lyrSearchBusy ? '…' : 'Find';
+      const runSearch = async () => {
+        const q = inp.value.trim();
+        if (!q || lyrSearchBusy) return;
+        lyrSearchBusy = true; renderLyrics();
+        lyrSearchResults = await window.qazi.lyricsSearch(q, Number(st.media.dur) || 0);
+        lyrSearchBusy = false; renderLyrics();
+      };
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); runSearch(); }
+        else if (e.key === 'Escape') { e.preventDefault(); releaseKeys(false); st.lyricsQueryOpen = false; lyrSearchResults = null; renderLyrics(); }
+      });
+      go.addEventListener('click', runSearch);
+      qRow.append(inp, go);
+      stackList.appendChild(qRow);
+      setTimeout(() => inp.focus(), 20);
+    }
   }
 
   if (Array.isArray(lyrSearchResults)) {
@@ -1375,31 +1421,34 @@ island.addEventListener('wheel', (e) => {
   if (!volSendT) volSendT = setTimeout(() => { volSendT = 0; window.qazi.setVolume(st.vol / 100); }, 60);
 }, { passive: false });
 
+let lastAgentSig = '';
 function updateAgentChip() {
   const ac = $('#t-agent');
+  if (!ac) return;
   const a = st.agent || { state: 'idle' };
-  if (ac) {
-    if (!st.agentPulse) {
-      ac.className = 'agent-chip';
-      ac.textContent = '';
-      return;
-    }
-    if (a.state === 'working') {
-      ac.className = 'agent-chip on working';
-      ac.innerHTML = '<i></i><span>AGY</span>';
-      ac.title = `Antigravity: در حال پردازش (#${a.step || '?'})`;
-    } else if (a.state === 'waiting_bg') {
-      ac.className = 'agent-chip on waiting_bg';
-      ac.innerHTML = '<i></i><span>BG</span>';
-      ac.title = `Antigravity: ${a.pendingBg || 1} تسک پس‌زمینه فعال`;
-    } else if (a.state === 'ready') {
-      ac.className = 'agent-chip on ready';
-      ac.innerHTML = '<i></i><span>AGY</span>';
-      ac.title = 'Antigravity آماده — کلیک برای باز کردن پنجره';
-    } else {
-      ac.className = 'agent-chip';
-      ac.textContent = '';
-    }
+  const sig = !st.agentPulse ? 'off' : `${a.state}|${a.step || ''}|${a.pendingBg || ''}`;
+  if (sig === lastAgentSig) return;
+  lastAgentSig = sig;
+  if (!st.agentPulse) {
+    ac.className = 'agent-chip';
+    ac.textContent = '';
+    return;
+  }
+  if (a.state === 'working') {
+    ac.className = 'agent-chip on working';
+    ac.innerHTML = '<i></i><span>AGY</span>';
+    ac.title = `Antigravity: در حال پردازش (#${a.step || '?'})`;
+  } else if (a.state === 'waiting_bg') {
+    ac.className = 'agent-chip on waiting_bg';
+    ac.innerHTML = '<i></i><span>BG</span>';
+    ac.title = `Antigravity: ${a.pendingBg || 1} تسک پس‌زمینه فعال`;
+  } else if (a.state === 'ready') {
+    ac.className = 'agent-chip on ready';
+    ac.innerHTML = '<i></i><span>AGY</span>';
+    ac.title = 'Antigravity آماده — کلیک برای باز کردن پنجره';
+  } else {
+    ac.className = 'agent-chip';
+    ac.textContent = '';
   }
 }
 const agChip = $('#t-agent');
@@ -1563,25 +1612,34 @@ window.qazi.onHelper((m) => {
 
 // Small standing signs: a dot in the corner of the pill while the microphone (amber) or the camera (green) is in
 // use or the internet is gone (red), and a sleek glass badge while a VPN or proxy is active.
+let lastDotsSig = '', lastNetSig = '';
 function paintStatus() {
   const d = $('#dots'), s = st.sensors, n = st.net;
-  d.innerHTML = (s.cam.length ? '<i class="cam"></i>' : '') + (s.mic.length ? '<i class="mic"></i>' : '') + (n.online ? '' : '<i class="off"></i>');
-  d.title = [s.cam.length ? 'Camera: ' + s.cam.join(', ') : '', s.mic.length ? 'Microphone: ' + s.mic.join(', ') : '', n.online ? '' : 'No internet'].filter(Boolean).join(' · ');
-  const tn = $('#t-net');
-  if (!n.online) {
-    tn.innerHTML = '<i class="live-dot off"></i><span>Offline</span>';
-    tn.className = 'tag bad';
-  } else if (n.vpn) {
-    tn.innerHTML = '<i class="live-dot"></i><span>VPN</span>';
-    tn.className = 'tag';
-  } else if (n.proxy) {
-    tn.innerHTML = '<i class="live-dot proxy"></i><span>Proxy</span>';
-    tn.className = 'tag';
-  } else {
-    tn.textContent = '';
-    tn.className = 'tag';
+  const dSig = `${s.cam.join(',')}|${s.mic.join(',')}|${n.online ? 1 : 0}`;
+  if (dSig !== lastDotsSig) {
+    lastDotsSig = dSig;
+    d.innerHTML = (s.cam.length ? '<i class="cam"></i>' : '') + (s.mic.length ? '<i class="mic"></i>' : '') + (n.online ? '' : '<i class="off"></i>');
+    d.title = [s.cam.length ? 'Camera: ' + s.cam.join(', ') : '', s.mic.length ? 'Microphone: ' + s.mic.join(', ') : '', n.online ? '' : 'No internet'].filter(Boolean).join(' · ');
   }
-  tn.title = !n.online ? 'No internet connection' : n.vpn ? 'VPN: ' + n.vpn : n.proxy ? 'A system proxy is on' : '';
+  const nSig = `${n.online ? 1 : 0}|${n.vpn || ''}|${n.proxy ? 1 : 0}`;
+  if (nSig !== lastNetSig) {
+    lastNetSig = nSig;
+    const tn = $('#t-net');
+    if (!n.online) {
+      tn.innerHTML = '<i class="live-dot off"></i><span>Offline</span>';
+      tn.className = 'tag bad';
+    } else if (n.vpn) {
+      tn.innerHTML = '<i class="live-dot"></i><span>VPN</span>';
+      tn.className = 'tag';
+    } else if (n.proxy) {
+      tn.innerHTML = '<i class="live-dot proxy"></i><span>Proxy</span>';
+      tn.className = 'tag';
+    } else {
+      tn.textContent = '';
+      tn.className = 'tag';
+    }
+    tn.title = !n.online ? 'No internet connection' : n.vpn ? 'VPN: ' + n.vpn : n.proxy ? 'A system proxy is on' : '';
+  }
 }
 
 // ------------------------------------------------------------ audio analysis (system loopback)
@@ -2065,7 +2123,7 @@ function drawBatman(t, dt, on, live) {
   batmanOn = true;
   const f = fxG;
   f.clearRect(0, 0, fx.width, fx.height);
-  const rect = island.getBoundingClientRect();
+  const rect = pillBox;
   if (rect.width < 44 || rect.bottom < 2) return;
 
   const lx = rect.left, rx = rect.right, topY = rect.top;
@@ -2121,7 +2179,7 @@ function drawLook(t, dt, live) {
   // behind a row of buttons or a line of text the skin steps back, so everything stays easy to read
   const want = cur === 'idle' || ['cloud', 'water', 'lava', 'ice'].includes(lookDrawn) ? 1 : cur === 'media' || cur === 'held' ? 0.72 : lookDrawn === 'sky' ? 0.8 : 0.55;
   dimA += (want - dimA) * 0.18;
-  const W = island.clientWidth, x0 = (SKY_W - W) / 2;
+  const W = pillBox.width || 84, x0 = (SKY_W - W) / 2;
   (PAINT[lookDrawn] || paintSky)(g, t, dt, x0, x0 + W, W, skyA * dimA * (live || ['cloud', 'water', 'lava', 'ice'].includes(lookDrawn) ? 1 : 0.9));
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
 }
@@ -2134,106 +2192,120 @@ function sizeFxTop() {
 }
 sizeFxTop(); window.addEventListener('resize', sizeFxTop);
 
-// High-craft organic Web Audio UI sound engine (filtered sub transients, ceramic taps, warm lowpassed glass pads)
-let actx = null, noiseBuf = null, lastTickAt = 0, lastChargeSfxAt = 0;
-const ensureAudio = () => {
-  if (!st.soundFx) return null;
-  if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
+// High-craft organic Web Audio UI sound engine (shared limiter graph, 180Hz HPF tactile clicks, auto-suspend)
+let actx = null, masterComp = null, audioOut = null, clickHpf = null, noiseBuf = null, lastTickAt = 0, lastChargeSfxAt = 0, audioIdleTm = 0;
+function armAudioIdleSuspend() {
+  clearTimeout(audioIdleTm);
+  if (st.ambientMode !== 'off') return;
+  audioIdleTm = setTimeout(() => {
+    if (actx && actx.state === 'running' && st.ambientMode === 'off') actx.suspend().catch(() => {});
+  }, 8000);
+}
+const ensureAudio = (forAmbient = false) => {
+  if (!forAmbient && !st.soundFx) return null;
+  if (!actx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      actx = new AC();
+      const lim = actx.createDynamicsCompressor();
+      lim.threshold.value = -12; lim.knee.value = 12; lim.ratio.value = 6; lim.attack.value = 0.003; lim.release.value = 0.15;
+      const mg = actx.createGain(); mg.gain.value = 0.92;
+      mg.connect(lim); lim.connect(actx.destination);
+      masterComp = lim; audioOut = mg;
+      const hpf = actx.createBiquadFilter(); hpf.type = 'highpass'; hpf.frequency.value = 180; hpf.Q.value = 0.7;
+      hpf.connect(audioOut);
+      clickHpf = hpf;
+    }
+  }
   if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
   if (actx && !noiseBuf) {
     noiseBuf = actx.createBuffer(1, Math.floor(actx.sampleRate * 0.25), actx.sampleRate);
     const ch = noiseBuf.getChannelData(0);
     for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
   }
+  if (!forAmbient) armAudioIdleSuspend();
   return actx;
 };
 const sfx = {
   tick() {
     const now = performance.now(); if (now - lastTickAt < 200) return; lastTickAt = now;
-    const c = ensureAudio(); if (!c) return;
+    const c = ensureAudio(); if (!c || !clickHpf) return;
     try {
       const t = c.currentTime;
-      // Ceramic tap: muted warm body thock + crisp ultra-short damped click transient
       const o = c.createOscillator(), og = c.createGain();
-      o.type = 'sine'; o.frequency.setValueAtTime(165, t); o.frequency.exponentialRampToValueAtTime(86, t + 0.018);
-      og.gain.setValueAtTime(0.001, t); og.gain.linearRampToValueAtTime(0.048, t + 0.002); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
-      o.connect(og); og.connect(c.destination); o.start(t); o.stop(t + 0.026);
+      o.type = 'sine'; o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(118, t + 0.018);
+      og.gain.setValueAtTime(0.001, t); og.gain.linearRampToValueAtTime(0.045, t + 0.002); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
+      o.connect(og); og.connect(clickHpf); o.start(t); o.stop(t + 0.026);
       const ns = c.createBufferSource(); ns.buffer = noiseBuf;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(1100, t); bp.Q.setValueAtTime(3.2, t);
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(1150, t); bp.Q.setValueAtTime(3.2, t);
       const ng = c.createGain();
       ng.gain.setValueAtTime(0.001, t); ng.gain.linearRampToValueAtTime(0.026, t + 0.0015); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.012);
-      ns.connect(bp); bp.connect(ng); ng.connect(c.destination); ns.start(t); ns.stop(t + 0.016);
+      ns.connect(bp); bp.connect(ng); ng.connect(clickHpf); ns.start(t); ns.stop(t + 0.016);
     } catch { /* audio blocked */ }
   },
   grab() {
-    const c = ensureAudio(); if (!c) return;
+    const c = ensureAudio(); if (!c || !clickHpf) return;
     try {
       const t = c.currentTime;
       const o = c.createOscillator(), og = c.createGain();
-      o.type = 'sine'; o.frequency.setValueAtTime(108, t); o.frequency.exponentialRampToValueAtTime(66, t + 0.032);
-      og.gain.setValueAtTime(0.001, t); og.gain.linearRampToValueAtTime(0.068, t + 0.003); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.036);
-      o.connect(og); og.connect(c.destination); o.start(t); o.stop(t + 0.04);
+      o.type = 'sine'; o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(92, t + 0.032);
+      og.gain.setValueAtTime(0.001, t); og.gain.linearRampToValueAtTime(0.062, t + 0.003); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.036);
+      o.connect(og); og.connect(clickHpf); o.start(t); o.stop(t + 0.04);
       const ns = c.createBufferSource(); ns.buffer = noiseBuf;
       const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(1450, t); bp.Q.setValueAtTime(1.8, t);
       const ng = c.createGain();
       ng.gain.setValueAtTime(0.001, t); ng.gain.linearRampToValueAtTime(0.024, t + 0.002); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.018);
-      ns.connect(bp); bp.connect(ng); ng.connect(c.destination); ns.start(t); ns.stop(t + 0.022);
+      ns.connect(bp); bp.connect(ng); ng.connect(clickHpf); ns.start(t); ns.stop(t + 0.022);
     } catch {}
   },
   snap(impact = 0.6, switched = false) {
-    const c = ensureAudio(); if (!c) return;
+    const c = ensureAudio(); if (!c || !audioOut) return;
     try {
       const t = c.currentTime, p = clamp(impact, 0.35, 1.15);
-      // 1) Matte low-end sub punch
       const sub = c.createOscillator(), sg = c.createGain();
       sub.type = 'sine'; sub.frequency.setValueAtTime(92 + p * 18, t); sub.frequency.exponentialRampToValueAtTime(36, t + 0.075);
       sg.gain.setValueAtTime(0.001, t); sg.gain.linearRampToValueAtTime(0.095 * p, t + 0.004); sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.088);
-      sub.connect(sg); sg.connect(c.destination); sub.start(t); sub.stop(t + 0.095);
-      // 2) Filtered silk air brush
+      sub.connect(sg); sg.connect(audioOut); sub.start(t); sub.stop(t + 0.095);
       const ns = c.createBufferSource(); ns.buffer = noiseBuf;
       const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(760, t); bp.frequency.exponentialRampToValueAtTime(220, t + 0.075); bp.Q.setValueAtTime(1.4, t);
       const ng = c.createGain();
       ng.gain.setValueAtTime(0.001, t); ng.gain.linearRampToValueAtTime(0.032 * p, t + 0.005); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
-      ns.connect(bp); bp.connect(ng); ng.connect(c.destination); ns.start(t); ns.stop(t + 0.095);
-      // 3) Subtle muted glass harmonic tone on cross-monitor lock
+      ns.connect(bp); bp.connect(ng); ng.connect(audioOut); ns.start(t); ns.stop(t + 0.095);
       if (switched) {
         const gl = c.createOscillator(), lp = c.createBiquadFilter(), gg = c.createGain();
         lp.type = 'lowpass'; lp.frequency.setValueAtTime(980, t);
         gl.type = 'sine'; gl.frequency.setValueAtTime(392, t); gl.frequency.exponentialRampToValueAtTime(388, t + 0.11);
         gg.gain.setValueAtTime(0.001, t); gg.gain.linearRampToValueAtTime(0.04, t + 0.006); gg.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
-        gl.connect(lp); lp.connect(gg); gg.connect(c.destination); gl.start(t); gl.stop(t + 0.13);
+        gl.connect(lp); lp.connect(gg); gg.connect(audioOut); gl.start(t); gl.stop(t + 0.13);
       }
     } catch {}
   },
   charge() {
     const now = performance.now(); if (now - lastChargeSfxAt < 750) return; lastChargeSfxAt = now;
-    const c = ensureAudio(); if (!c) return;
+    const c = ensureAudio(); if (!c || !audioOut) return;
     try {
       const t = c.currentTime, o = c.createOscillator(), lp = c.createBiquadFilter(), g = c.createGain();
       lp.type = 'lowpass'; lp.frequency.setValueAtTime(420, t);
       o.type = 'sine'; o.frequency.setValueAtTime(145, t); o.frequency.exponentialRampToValueAtTime(195, t + 0.095);
       g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.042, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
-      o.connect(lp); lp.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.12);
+      o.connect(lp); lp.connect(g); g.connect(audioOut); o.start(t); o.stop(t + 0.12);
     } catch {}
   },
   merge() {
-    const c = ensureAudio(); if (!c) return;
+    const c = ensureAudio(); if (!c || !audioOut) return;
     try {
       const t = c.currentTime;
-      // 1) Deep warm liquid drop sub-bass
       const sub = c.createOscillator(), sg = c.createGain();
       sub.type = 'sine'; sub.frequency.setValueAtTime(118, t); sub.frequency.exponentialRampToValueAtTime(32, t + 0.17);
       sg.gain.setValueAtTime(0.001, t); sg.gain.linearRampToValueAtTime(0.15, t + 0.006); sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-      sub.connect(sg); sg.connect(c.destination); sub.start(t); sub.stop(t + 0.21);
-      // 2) Velvet satin air swell
+      sub.connect(sg); sg.connect(audioOut); sub.start(t); sub.stop(t + 0.21);
       const ns = c.createBufferSource(); ns.buffer = noiseBuf;
       const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(380, t); bp.frequency.exponentialRampToValueAtTime(980, t + 0.08); bp.frequency.exponentialRampToValueAtTime(240, t + 0.22); bp.Q.setValueAtTime(1.2, t);
       const ng = c.createGain();
       ng.gain.setValueAtTime(0.001, t); ng.gain.linearRampToValueAtTime(0.038, t + 0.015); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-      ns.connect(bp); bp.connect(ng); ng.connect(c.destination); ns.start(t); ns.stop(t + 0.23);
-      // 3) Warm lowpassed glass Rhodes chord (C4-G4-D5 — rich & adult, zero high-freq squeak)
+      ns.connect(bp); bp.connect(ng); ng.connect(audioOut); ns.start(t); ns.stop(t + 0.23);
       const masterLp = c.createBiquadFilter(); masterLp.type = 'lowpass'; masterLp.frequency.setValueAtTime(1250, t);
-      masterLp.connect(c.destination);
+      masterLp.connect(audioOut);
       [261.63, 392.0, 587.33].forEach((freq, idx) => {
         const o = c.createOscillator(), g = c.createGain();
         o.type = 'sine';
@@ -2265,20 +2337,12 @@ function hexRgba(col, a) {
   return `rgba(56,189,248,${a})`;
 }
 function themeCols() {
-  const stRoot = getComputedStyle(document.documentElement);
-  const c1 = stRoot.getPropertyValue('--c1').trim();
-  const c2 = stRoot.getPropertyValue('--c2').trim();
-  const c3 = stRoot.getPropertyValue('--c3').trim();
-  // Never allow dark idle #1f0e6b / #33199a default palette to mute foreground optical FX
+  const c1 = cachedThemeCols.c1;
   const isMutedDefault = !lookNow || lookNow === 'sky' || c1.toLowerCase() === '#1f0e6b';
   if (isMutedDefault) {
-    return {
-      c1: stRoot.getPropertyValue('--fx1').trim() || '#38bdf8',
-      c2: stRoot.getPropertyValue('--fx2').trim() || '#818cf8',
-      c3: stRoot.getPropertyValue('--fx3').trim() || '#f472b6',
-    };
+    return { c1: cachedThemeCols.fx1, c2: cachedThemeCols.fx2, c3: cachedThemeCols.fx3 };
   }
-  return { c1, c2, c3 };
+  return { c1: cachedThemeCols.c1, c2: cachedThemeCols.c2, c3: cachedThemeCols.c3 };
 }
 function pillGleam(mega = false) {
   const cls = mega ? 'gleaming-mega' : 'gleaming';
@@ -2311,11 +2375,10 @@ function spawnBatSwarm(opening) {
 function spawnLyricSparkle() {
   if (st.tucked || lyricMotes.length > 14) return;
   const cols = themeCols();
-  const cs = getComputedStyle(document.documentElement);
-  const lc1 = cs.getPropertyValue('--lyr1').trim() || cols.c1;
-  const lc3 = cs.getPropertyValue('--lyr3').trim() || cols.c3;
-  const rect = island.getBoundingClientRect();
-  const rw = rect.width || island.clientWidth || 280;
+  const lc1 = cachedThemeCols.lyr1 || cols.c1;
+  const lc3 = cachedThemeCols.lyr3 || cols.c3;
+  const rect = pillBox;
+  const rw = rect.width || 280;
   const cx = rect.left ? rect.left + rw * 0.45 : FX_W / 2 - 20;
   for (let i = 0; i < 4; i++) {
     lyricMotes.push({
@@ -2411,8 +2474,8 @@ function drawTopFx(t, dt) {
   const f = fxTopG;
   f.clearRect(0, 0, FX_W, FX_H);
   if (st.tucked && !mergePullActive && !impactBlooms.length && !edgeSweeps.length && !portalSlits.length) return;
-  const rect = island.getBoundingClientRect();
-  const rw = rect.width || island.clientWidth || 84;
+  const rect = pillBox;
+  const rw = rect.width || 84;
   const rh = rect.height || 36;
   const rx = rect.left || (FX_W / 2 - rw / 2);
   const ry = rect.top || 8;
@@ -2715,14 +2778,29 @@ float sdCapsule(vec2 p, vec2 res) {
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
-vec3 sampleBlur(vec2 uv) {
+float hashGrain(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+// Single-pass 5-tap frosted chromatic dispersion (~66% lower texture bandwidth)
+vec3 sampleFrostDisp(vec2 uv, vec2 dispVec) {
   vec2 px = vec2(0.045, 0.14);
-  vec3 c = texture(u_tex, uv).rgb * 0.36;
-  c += texture(u_tex, clamp(uv + vec2( px.x,  px.y), 0.01, 0.99)).rgb * 0.16;
-  c += texture(u_tex, clamp(uv + vec2(-px.x,  px.y), 0.01, 0.99)).rgb * 0.16;
-  c += texture(u_tex, clamp(uv + vec2( px.x, -px.y), 0.01, 0.99)).rgb * 0.16;
-  c += texture(u_tex, clamp(uv + vec2(-px.x, -px.y), 0.01, 0.99)).rgb * 0.16;
-  return c;
+  vec2 uvR = clamp(uv + dispVec, 0.01, 0.99);
+  vec2 uvB = clamp(uv - dispVec, 0.01, 0.99);
+  float r = texture(u_tex, uvR).r * 0.44
+    + texture(u_tex, clamp(uvR + vec2( px.x,  px.y), 0.01, 0.99)).r * 0.28
+    + texture(u_tex, clamp(uvR + vec2(-px.x, -px.y), 0.01, 0.99)).r * 0.28;
+  float g = texture(u_tex, uv).g * 0.36
+    + texture(u_tex, clamp(uv + vec2( px.x,  px.y), 0.01, 0.99)).g * 0.16
+    + texture(u_tex, clamp(uv + vec2(-px.x,  px.y), 0.01, 0.99)).g * 0.16
+    + texture(u_tex, clamp(uv + vec2( px.x, -px.y), 0.01, 0.99)).g * 0.16
+    + texture(u_tex, clamp(uv + vec2(-px.x, -px.y), 0.01, 0.99)).g * 0.16;
+  float b = texture(u_tex, uvB).b * 0.44
+    + texture(u_tex, clamp(uvB + vec2(-px.x,  px.y), 0.01, 0.99)).b * 0.28
+    + texture(u_tex, clamp(uvB + vec2( px.x, -px.y), 0.01, 0.99)).b * 0.28;
+  return vec3(r, g, b);
 }
 
 void main() {
@@ -2755,11 +2833,7 @@ void main() {
   vec2 baseUv = clamp(v_uv - n * refrAmt + wave * 0.0045, 0.015, 0.985);
   float disp = (0.0055 + 0.0115 * u_mode + 0.007 * u_drag) * (0.28 + 0.72 * dome);
 
-  vec3 refrCol = vec3(
-    sampleBlur(baseUv + n * disp).r,
-    sampleBlur(baseUv).g,
-    sampleBlur(baseUv - n * disp).b
-  );
+  vec3 refrCol = sampleFrostDisp(baseUv, n * disp);
 
   // Dark frosted obsidian core keeps white UI & glowing text legible on bright screens
   vec3 obsidian = vec3(0.024, 0.032, 0.058) + u_ch * (0.06 + 0.08 * dome);
@@ -2776,6 +2850,9 @@ void main() {
   float rimLine = smoothstep(2.0, 0.0, abs(d + 0.95));
   float topBevel = smoothstep(0.62, 0.0, v_uv.y);
   col += vec3(0.86, 0.94, 1.0) * rimLine * (0.18 * topBevel + 0.28 * mGlow + 0.12 * u_mode);
+
+  // Micro frost-grain dithering (~2.2%) breaks 8-bit dark OLED banding
+  col += (hashGrain(gl_FragCoord.xy) - 0.5) * 0.022;
 
   float alpha = mix(0.84, 0.72, u_mode * 0.65) + 0.12 * sq + clamp(u_luma - 0.5, 0.0, 0.5) * 0.14;
   o_col = vec4(col, clamp(alpha, 0.64, 0.95) * mask);
@@ -2855,8 +2932,8 @@ function drawGlassGL(t, dt) {
     return;
   }
   glCleared = false;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.max(70, island.clientWidth), h = Math.max(30, island.clientHeight);
+  const dpr = 1;
+  const w = Math.max(70, Math.round(pillBox.width || 84)), h = Math.max(30, Math.round(pillBox.height || 36));
   const bw = Math.round(w * dpr), bh = Math.round(h * dpr);
   if (glassC.width !== bw || glassC.height !== bh) { glassC.width = bw; glassC.height = bh; }
   const g = glCtx;
@@ -2902,26 +2979,54 @@ function frameBody(t) {
   if (look !== lookNow) {
     if (look && lookNow) skyA = Math.min(skyA, 0.2);
     lookNow = look; applyPal();
-    glPoke(540);
+    wakeVisuals();
   }
   if (look) lookDrawn = look;
-  skyA += ((look ? 1 : 0) - skyA) * 0.07;
+  const targetSkyA = look ? 1 : 0;
+  skyA += (targetSkyA - skyA) * (st.tucked ? 0.35 : 0.07);
+  if (Math.abs(targetSkyA - skyA) < 0.008) skyA = targetSkyA;
+  const skySettled = Math.abs(targetSkyA - skyA) < 0.01;
   island.classList.toggle('sky', skyA > 0.4);
   paintSeek();
   if (cur === 'media' && playing && t - lastLyrSyncT > 34) { lastLyrSyncT = t; syncLyricLine(false); }
+  if (st.tucked) {
+    if (!tuckSettled) {
+      tuckSettled = true;
+      drawAura(t, 0, false);
+      drawGlassGL(t, 0);
+      if (!lastTopCleared) { fxTopG.clearRect(0, 0, FX_W, FX_H); lastTopCleared = true; }
+      skyG.clearRect(0, 0, SKY_W, SKY_H);
+      barsG.clearRect(0, 0, barsC.width, barsC.height);
+      glow.style.opacity = 0;
+    }
+    lastT = t;
+    return 250;
+  }
+  tuckSettled = false;
+
   const hasGlass = glassActive();
   const glAwake = hasGlass && (playing || t < glActiveUntil || hasTopFx || st.pillDrag || mergePullActive);
   const batAwake = lookNow === 'batman' && (playing || t < glActiveUntil || hasTopFx || st.pillDrag);
-  if (!playing && energy < 0.004 && !hasTopFx && !glAwake && !batAwake) {
-    if (skyA < 0.01) {
-      if (idleFrames++ === 2) { drawAura(t, 0, false); drawGlassGL(t, 0.016); if (!lastTopCleared) { fxTopG.clearRect(0, 0, FX_W, FX_H); lastTopCleared = true; } glow.style.opacity = 0; skyG.clearRect(0, 0, SKY_W, SKY_H); barsG.clearRect(0, 0, barsC.width, barsC.height); }
-      lastT = t;
-      return 200;
+  const animatedScene = !!(aura || (skyA > 0.05 && ['aurora', 'nebula', 'reactor', 'ember', 'crystal'].includes(lookNow))) && !prefersReducedMotion && st.hover;
+  if (!playing && energy < 0.004 && !hasTopFx && !glAwake && !batAwake && skySettled && !animatedScene) {
+    if (!idleSettled) {
+      idleSettled = true;
+      drawLook(t, 0, false);
+      drawAura(t, 0, false);
+      drawGlassGL(t, 0.016);
+      if (!lastTopCleared) { fxTopG.clearRect(0, 0, FX_W, FX_H); lastTopCleared = true; }
+      glow.style.opacity = 0;
+      if (skyA < 0.01) skyG.clearRect(0, 0, SKY_W, SKY_H);
+      barsG.clearRect(0, 0, barsC.width, barsC.height);
     }
-    if (st.tucked) { drawAura(t, 0, false); drawGlassGL(t, 0); return 160; }
-    const gap = (aura ? 24 : 50) - (t - lastPaint);
+    lastT = t;
+    return 240;
+  }
+  if (!playing && energy < 0.004 && !hasTopFx && !glAwake && !batAwake) {
+    const gap = (aura ? 28 : 48) - (t - lastPaint);
     if (gap > 0) return Math.max(4, gap);
   }
+  idleSettled = false;
   idleFrames = 0; lastTopCleared = false;
   const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t; lastPaint = t;
   sampleLevels(t, playing);
@@ -2952,9 +3057,8 @@ function frameBody(t) {
     if (document.body.classList.contains('daylight')) {
       barsG.fillStyle = '#18222f';
     } else {
-      const cs = getComputedStyle(document.documentElement);
-      const l1 = cs.getPropertyValue('--lyr1').trim() || '#6a45ff';
-      const l3 = cs.getPropertyValue('--lyr3').trim() || '#e0f2fe';
+      const l1 = cachedThemeCols.lyr1 || '#6a45ff';
+      const l3 = cachedThemeCols.lyr3 || '#e0f2fe';
       const bg = barsG.createLinearGradient(0, 0, 0, h);
       bg.addColorStop(0, l3);
       bg.addColorStop(0.5, '#ffffff');
@@ -3037,6 +3141,16 @@ $('#t-date').addEventListener('click', () => {
 });
 const mmss = (ms) => { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600); return (h ? h + ':' : '') + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); };
 let lastTickMin = '', lastTickDay = '', lastTimerTxt = '';
+function syncTimerChips() {
+  const mins = Math.round(timer.left / 60000);
+  $$('.tm-chip[data-min]').forEach((b) => b.classList.toggle('on', !timer.running && Number(b.dataset.min) === mins));
+  const amb = $('#tm-amb');
+  if (amb) {
+    const label = st.ambientMode === 'brown' ? 'Brown' : st.ambientMode === 'rain' ? 'Rain' : 'Off';
+    amb.textContent = label;
+    amb.classList.toggle('on', st.ambientMode !== 'off');
+  }
+}
 function tick(forceDate) {
   const d = new Date(), hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
   const left = timer.running ? Math.max(0, timer.endAt - Date.now()) : timer.left;
@@ -3055,6 +3169,16 @@ function tick(forceDate) {
     $('#m-timer').textContent = timer.running ? mmss(left) : '';
     views.media.classList.toggle('timing', timer.running);
     setIcon($('#tm-start'), timer.running ? 'pause' : 'play');
+    syncTimerChips();
+  }
+  const tp = $('#tm-prog');
+  if (tp) {
+    const showProg = timer.running && !st.tucked && !(cur === 'media' && st.media.dur > 0);
+    tp.classList.toggle('on', showProg);
+    if (showProg) {
+      const ratio = clamp(1 - left / Math.max(1000, timer.total || 25 * 60000), 0, 1);
+      tp.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    }
   }
   if (hm !== lastTickMin || forceDate) {
     lastTickMin = hm;
@@ -3128,12 +3252,17 @@ $$('[data-act]').forEach((b) => b.addEventListener('click', async () => {
 let ambNode = null, ambGain = null;
 function setAmbientSound(mode) {
   st.ambientMode = mode;
+  syncTimerChips();
   if (ambNode) { try { ambNode.stop(); ambNode.disconnect(); } catch {} ambNode = null; }
   if (ambGain) { try { ambGain.disconnect(); } catch {} ambGain = null; }
-  if (mode === 'off') { if (st.stackOpen && st.stackKind === 'watchdog') renderWatchdog(); return; }
-  st.soundFx = true;
-  const c = ensureAudio();
-  if (!c) return;
+  if (mode === 'off') {
+    armAudioIdleSuspend();
+    if (st.stackOpen && st.stackKind === 'watchdog') renderWatchdog();
+    return;
+  }
+  clearTimeout(audioIdleTm);
+  const c = ensureAudio(true);
+  if (!c || !audioOut) return;
   try {
     const len = c.sampleRate * 3;
     const buf = c.createBuffer(1, len, c.sampleRate);
@@ -3147,7 +3276,7 @@ function setAmbientSound(mode) {
     const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = mode === 'brown' ? 320 : 1850;
     const g = c.createGain(); g.gain.value = mode === 'brown' ? 0.14 : 0.09;
-    src.connect(lp); lp.connect(g); g.connect(c.destination); src.start();
+    src.connect(lp); lp.connect(g); g.connect(audioOut); src.start();
     ambNode = src; ambGain = g;
   } catch {}
   if (st.stackOpen && st.stackKind === 'watchdog') renderWatchdog();
@@ -3156,100 +3285,163 @@ function setAmbientSound(mode) {
 function renderWatchdog() {
   if (!st.stackOpen || st.stackKind !== 'watchdog') return;
   $('#stack-clear').classList.add('hidden');
-  const prevScroll = stackList.scrollTop;
-  stackList.textContent = '';
   const m = st.telem || {};
+  let root = stackList.querySelector('[data-wd-mounted="1"]');
+  if (!root) {
+    stackList.textContent = '';
+    root = document.createElement('div');
+    root.dataset.wdMounted = '1';
+    root.style.display = 'contents';
 
-  // 1) Live CPU / RAM / GPU vitals bar
-  const top = document.createElement('div'); top.className = 'row wd';
-  const gpuTxt = m.gpuTemp != null ? `GPU ${m.gpuTemp}°C (${m.gpuUtil ?? 0}% · ${m.vramUsedMb ?? 0}MB)` : 'GPU N/A';
-  const lbl = document.createElement('span'); lbl.className = 'lbl';
-  lbl.textContent = `CPU ${m.cpu ?? 0}% · RAM ${m.ramUsed ?? 0}/${m.ramTotal ?? 0}GB · ${gpuTxt}`;
-  const met = document.createElement('span'); met.className = 'meter';
-  const mf = document.createElement('i'); mf.style.width = clamp(Number(m.cpu) || 0, 4, 100) + '%';
-  met.appendChild(mf); top.append(lbl, met);
-  stackList.appendChild(top);
+    // 1) Live CPU / RAM / GPU vitals bar
+    const top = document.createElement('div'); top.className = 'row wd';
+    const lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.dir = 'auto'; lbl.dataset.wd = 'vitals';
+    const met = document.createElement('span'); met.className = 'meter';
+    const mf = document.createElement('i'); mf.dataset.wd = 'meter';
+    met.appendChild(mf); top.append(lbl, met);
+    root.appendChild(top);
 
-  // 2) Antigravity Agent Pulse status + Focus Soundscape toggle
-  const ag = document.createElement('div'); ag.className = 'row wd-head';
-  const a = m.agent || st.agent || { state: 'idle' };
-  const al = document.createElement('span'); al.className = 'lbl';
-  al.textContent = a.state === 'working' ? `Antigravity: در حال پردازش (#${a.step || '?'})` : a.state === 'ready' ? `Antigravity: آماده (#${a.step || '✓'})` : 'Antigravity: بی‌کار';
-  const ambSeg = document.createElement('div'); ambSeg.className = 'seg';
-  for (const [val, txt] of [['off', 'Silence'], ['brown', 'Brown'], ['rain', 'Rain']]) {
-    const bt = document.createElement('button'); bt.textContent = txt;
-    if (st.ambientMode === val) bt.className = 'on';
-    bt.addEventListener('click', () => { sfx.tick(); setAmbientSound(val); });
-    ambSeg.appendChild(bt);
-  }
-  ag.append(al, ambSeg); stackList.appendChild(ag);
+    // 2) Antigravity Agent Pulse status + Focus Soundscape toggle
+    const ag = document.createElement('div'); ag.className = 'row wd-head';
+    const al = document.createElement('span'); al.className = 'lbl'; al.dir = 'auto'; al.dataset.wd = 'agent';
+    const ambSeg = document.createElement('div'); ambSeg.className = 'seg'; ambSeg.dataset.wd = 'amb';
+    for (const [val, txt] of [['off', 'Silence'], ['brown', 'Brown'], ['rain', 'Rain']]) {
+      const bt = document.createElement('button'); bt.textContent = txt; bt.dataset.ambVal = val;
+      bt.addEventListener('click', () => { sfx.tick(); setAmbientSound(val); });
+      ambSeg.appendChild(bt);
+    }
+    ag.append(al, ambSeg); root.appendChild(ag);
 
-  // 3) Background Render / Encode / Archive Processes (1-click Kill inside panel only)
-  const jobs = Array.isArray(m.jobs) ? m.jobs : [];
-  if (jobs.length) {
-    jobs.slice(0, 4).forEach((j) => {
-      const jr = document.createElement('div'); jr.className = 'row wd';
-      const jl = document.createElement('span'); jl.className = 'lbl';
-      jl.textContent = `${j.name} · CPU ${j.cpu}% · IO ${j.io}MB/s`;
-      const jb = document.createElement('button'); jb.className = 'go danger'; jb.textContent = 'Kill';
-      jb.addEventListener('click', async () => {
-        if (await window.qazi.watchdogKill(j.pid)) { flash(j.name + ' بسته شد'); }
-      });
-      jr.append(jl, jb); stackList.appendChild(jr);
+    // 3) Background Render / Encode / Archive Processes container (only rebuilt when job signature changes)
+    const jobsBox = document.createElement('div');
+    jobsBox.dataset.wd = 'jobs';
+    jobsBox.style.display = 'contents';
+    root.appendChild(jobsBox);
+
+    // 4) Cache & Temp Watch + 1-click Purge Temp
+    const cr = document.createElement('div'); cr.className = 'row wd-head';
+    const cl = document.createElement('span'); cl.className = 'lbl'; cl.dir = 'auto'; cl.dataset.wd = 'caches';
+    const cb1 = document.createElement('button'); cb1.className = 'go'; cb1.textContent = 'اسکن';
+    cb1.addEventListener('click', async () => { cl.textContent = 'اسکن…'; st.caches = await window.qazi.watchdogScan(); renderWatchdog(); });
+    const cb2 = document.createElement('button'); cb2.className = 'go'; cb2.textContent = 'پاک‌سازی Temp';
+    cb2.addEventListener('click', async () => {
+      const r = await window.qazi.watchdogClean();
+      st.caches = await window.qazi.watchdogScan();
+      flash(r.ok ? `${r.freedMb} MB پاک شد` : 'پاک‌سازی انجام شد');
+      renderWatchdog();
     });
-  } else {
-    const nj = document.createElement('div'); nj.className = 'row wd';
-    nj.innerHTML = '<span class="lbl dim">پردازش سنگین رندر یا اکسترکت فعال نیست</span>';
-    stackList.appendChild(nj);
+    cr.append(cl, cb1, cb2); root.appendChild(cr);
+    stackList.appendChild(root);
   }
 
-  // 4) Cache & Temp Watch + 1-click Purge Temp
-  const caches = Array.isArray(st.caches) ? st.caches : [];
-  const cr = document.createElement('div'); cr.className = 'row wd-head';
-  const cl = document.createElement('span'); cl.className = 'lbl';
-  cl.textContent = caches.length ? caches.map((c) => `${c.name.split(' ')[0]} ${c.mb}MB`).join(' · ') : 'در حال اسکن کش و Temp…';
-  const cb1 = document.createElement('button'); cb1.className = 'go'; cb1.textContent = 'اسکن';
-  cb1.addEventListener('click', async () => { cl.textContent = 'اسکن…'; st.caches = await window.qazi.watchdogScan(); renderWatchdog(); });
-  const cb2 = document.createElement('button'); cb2.className = 'go'; cb2.textContent = 'پاک‌سازی Temp';
-  cb2.addEventListener('click', async () => {
-    const r = await window.qazi.watchdogClean();
-    st.caches = await window.qazi.watchdogScan();
-    flash(r.ok ? `${r.freedMb} MB پاک شد` : 'پاک‌سازی انجام شد');
-    renderWatchdog();
+  // Patch live slots in-place without tearing down buttons or resetting hover state
+  const gpuTxt = m.gpuTemp != null ? `GPU ${m.gpuTemp}°C (${m.gpuUtil ?? 0}% · ${m.vramUsedMb ?? 0}MB)` : 'GPU N/A';
+  const vEl = root.querySelector('[data-wd="vitals"]');
+  const vTxt = `CPU ${m.cpu ?? 0}% · RAM ${m.ramUsed ?? 0}/${m.ramTotal ?? 0}GB · ${gpuTxt}`;
+  if (vEl && vEl.textContent !== vTxt) vEl.textContent = vTxt;
+  const mEl = root.querySelector('[data-wd="meter"]');
+  if (mEl) mEl.style.width = clamp(Number(m.cpu) || 0, 4, 100) + '%';
+
+  const a = m.agent || st.agent || { state: 'idle' };
+  const aEl = root.querySelector('[data-wd="agent"]');
+  const aTxt = a.state === 'working' ? `Antigravity: در حال پردازش (#${a.step || '?'})` : a.state === 'ready' ? `Antigravity: آماده (#${a.step || '✓'})` : 'Antigravity: بی‌کار';
+  if (aEl && aEl.textContent !== aTxt) aEl.textContent = aTxt;
+
+  root.querySelectorAll('[data-wd="amb"] button').forEach((bt) => {
+    bt.classList.toggle('on', bt.dataset.ambVal === st.ambientMode);
   });
-  cr.append(cl, cb1, cb2); stackList.appendChild(cr);
-  stackList.scrollTop = prevScroll;
+
+  const jobs = Array.isArray(m.jobs) ? m.jobs.slice(0, 4) : [];
+  const jobsSig = jobs.map((j) => `${j.pid}:${j.name}:${j.cpu}:${j.io}`).join('|');
+  const jobsBox = root.querySelector('[data-wd="jobs"]');
+  if (jobsBox && jobsBox.dataset.sig !== jobsSig) {
+    jobsBox.dataset.sig = jobsSig;
+    jobsBox.textContent = '';
+    if (jobs.length) {
+      jobs.forEach((j) => {
+        const jr = document.createElement('div'); jr.className = 'row wd';
+        const jl = document.createElement('span'); jl.className = 'lbl'; jl.dir = 'auto';
+        jl.textContent = `${j.name} · CPU ${j.cpu}% · IO ${j.io}MB/s`;
+        const jb = document.createElement('button'); jb.className = 'go danger'; jb.textContent = 'Kill';
+        jb.addEventListener('click', async () => {
+          if (await window.qazi.watchdogKill(j.pid)) { flash(j.name + ' بسته شد'); }
+        });
+        jr.append(jl, jb); jobsBox.appendChild(jr);
+      });
+    } else {
+      const nj = document.createElement('div'); nj.className = 'row wd';
+      nj.innerHTML = '<span class="lbl dim" dir="auto">پردازش سنگین رندر یا اکسترکت فعال نیست</span>';
+      jobsBox.appendChild(nj);
+    }
+  }
+
+  const caches = Array.isArray(st.caches) ? st.caches : [];
+  const cEl = root.querySelector('[data-wd="caches"]');
+  const cTxt = caches.length ? caches.map((c) => `${c.name.split(' ')[0]} ${c.mb}MB`).join(' · ') : 'در حال اسکن کش و Temp…';
+  if (cEl && cEl.textContent !== cTxt) cEl.textContent = cTxt;
 }
 
-// ------------------------------------------------------------ timer
+// ------------------------------------------------------------ timer & focus presets
 function beep() {
+  const c = ensureAudio(true);
+  if (!c || !audioOut) return;
   try {
-    const ctx = new AudioContext();
-    [0, 0.22, 0.44, 0.9, 1.12, 1.34].forEach((t, i) => {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = 'sine'; o.frequency.value = i % 3 === 2 ? 1175 : 880;
-      g.gain.setValueAtTime(0.0001, ctx.currentTime + t);
-      g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.18);
-      o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.2);
+    const base = c.currentTime;
+    const masterLp = c.createBiquadFilter(); masterLp.type = 'lowpass'; masterLp.frequency.setValueAtTime(1950, base);
+    masterLp.connect(audioOut);
+    [523.25, 659.25, 783.99, 523.25, 659.25, 1046.5].forEach((freq, i) => {
+      const t = base + (i < 3 ? i * 0.20 : 0.78 + (i - 3) * 0.20);
+      const o = c.createOscillator(), h = c.createOscillator(), g = c.createGain(), hg = c.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(freq, t);
+      h.type = 'triangle'; h.frequency.setValueAtTime(freq * 2, t);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.14, t + 0.014); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      hg.gain.setValueAtTime(0.0001, t); hg.gain.linearRampToValueAtTime(0.035, t + 0.01); hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+      o.connect(g); g.connect(masterLp); h.connect(hg); hg.connect(masterLp);
+      o.start(t); o.stop(t + 0.30); h.start(t); h.stop(t + 0.18);
     });
-    setTimeout(() => ctx.close(), 2500);
   } catch { /* no audio device */ }
 }
 function nudge(dir) {
-  if (timer.running) { timer.endAt = Math.max(Date.now() + 1000, timer.endAt + dir * 60000); return; }
+  if (timer.running) {
+    timer.endAt = Math.max(Date.now() + 1000, timer.endAt + dir * 60000);
+    timer.total = Math.max(timer.total, timer.endAt - Date.now());
+    return;
+  }
   const min = Math.round(timer.left / 60000);
   const step = (dir > 0 ? min >= 10 : min > 10) ? 5 : 1;
-  timer.left = clamp(min + dir * step, 1, 180) * 60000; timer.done = false;
+  timer.left = clamp(min + dir * step, 1, 180) * 60000;
+  timer.total = timer.left;
+  timer.done = false;
 }
-$('#tm-minus').addEventListener('click', () => { nudge(-1); tick(); });
-$('#tm-plus').addEventListener('click', () => { nudge(1); tick(); });
-$('#tm-start').addEventListener('click', () => {
-  if (timer.running) { timer.left = Math.max(0, timer.endAt - Date.now()); timer.running = false; }
-  else { if (timer.left <= 0) timer.left = 25 * 60000; timer.done = false; timer.endAt = Date.now() + timer.left; timer.running = true; }
-  tick(); render();
+$$('.tm-chip[data-min]').forEach((b) => b.addEventListener('click', () => {
+  const min = clamp(Number(b.dataset.min) || 25, 1, 180);
+  sfx.tick();
+  timer.running = false; timer.done = false;
+  timer.left = min * 60000; timer.total = timer.left;
+  tick(true); render();
+}));
+const tmAmb = $('#tm-amb');
+if (tmAmb) tmAmb.addEventListener('click', () => {
+  sfx.tick();
+  const order = ['off', 'brown', 'rain'];
+  const next = order[(order.indexOf(st.ambientMode) + 1) % order.length];
+  setAmbientSound(next);
+  syncTimerChips();
 });
-$('#tm-reset').addEventListener('click', () => { timer.running = false; timer.done = false; timer.left = 25 * 60000; tick(); render(); });
+$('#tm-minus').addEventListener('click', () => { sfx.tick(); nudge(-1); tick(true); });
+$('#tm-plus').addEventListener('click', () => { sfx.tick(); nudge(1); tick(true); });
+$('#tm-start').addEventListener('click', () => {
+  sfx.tick();
+  if (timer.running) { timer.left = Math.max(0, timer.endAt - Date.now()); timer.running = false; }
+  else {
+    if (timer.left <= 0) timer.left = 25 * 60000;
+    timer.total = Math.max(timer.left, 1000);
+    timer.done = false; timer.endAt = Date.now() + timer.left; timer.running = true;
+  }
+  tick(true); render();
+});
+$('#tm-reset').addEventListener('click', () => { sfx.tick(); timer.running = false; timer.done = false; timer.left = 25 * 60000; timer.total = 25 * 60000; tick(true); render(); });
+syncTimerChips();
 
 // ------------------------------------------------------------ one line of typing on the pill
 // ask() turns the pill into a text field and resolves with what was typed (null = cancelled).
@@ -3777,7 +3969,7 @@ function drawSpark(cv) {
   const peak = Math.max(64 * 1024, ...mon.down, ...mon.up), want = niceTop(peak * 1.15);
   if (want > mon.top || want < mon.top / 4) mon.top = want;
   g.clearRect(0, 0, W, H);
-  const cs = getComputedStyle(document.documentElement), c1 = cs.getPropertyValue('--c1').trim() || '#33199a', c3 = cs.getPropertyValue('--c3').trim() || '#7a55f0';
+  const c1 = cachedThemeCols.c1 || '#33199a', c3 = cachedThemeCols.c3 || '#7a55f0';
   const path = (arr) => { g.beginPath(); arr.forEach((v, i) => { const x = W - (arr.length - 1 - i) * (W / (n - 1)), y = H - 4 - clamp(v / mon.top, 0, 1) * (H - 14); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); };
   if (mon.down.length > 1) {
     path(mon.down); g.lineTo(W, H); g.lineTo(W - (mon.down.length - 1) * (W / (n - 1)), H); g.closePath();
@@ -3839,7 +4031,6 @@ window.qazi.onSpeedo((s) => {
   if (was.present && speedo.present && was.state !== speedo.state && (speedo.state === 'connected' || was.state === 'connected'))
     showHud('shield', 'Speedo', speedo.state === 'connected' ? 'Connected' + (speedo.location ? ' · ' + speedo.location.name : '') : 'Disconnected', 2400, speedo.state === 'connected' ? 'green pop' : 'faded');
 });
-window.qazi.speedo('status').then((r) => { if (r && r.ok && r.state && !speedo.present) window.__speedoBoot = r; });
 function renderSpeedo() {
   $('#stack-clear').classList.add('hidden');
   const s = speedo, on = s.state === 'connected', busy = s.state === 'connecting';
@@ -3927,7 +4118,14 @@ function settingControl(key, s) {
   if (type === 'toggle') {
     const on = key === 'autoStart' ? !!s.autoStartOn : key === 'dualMonitors' ? !!s.dualMonitors : s[key] !== false;
     const sw = document.createElement('button'); sw.className = 'sw' + (on ? ' on' : '');
-    sw.addEventListener('click', () => { sw.classList.toggle('on'); window.qazi.setSetting(key, !on); });
+    sw.setAttribute('role', 'switch');
+    sw.setAttribute('aria-checked', on ? 'true' : 'false');
+    sw.addEventListener('click', () => {
+      const next = !sw.classList.contains('on');
+      sw.classList.toggle('on', next);
+      sw.setAttribute('aria-checked', next ? 'true' : 'false');
+      window.qazi.setSetting(key, next);
+    });
     return sw;
   }
   if (type === 'seg') {
@@ -4003,11 +4201,14 @@ function renderSettings() {
   }
   const tab = SETTINGS_TABS.find((t) => t[0] === setTab) || SETTINGS_TABS[0];
   for (const key of tab[3]) {
+    if ((key === 'dualMonitors' || key === 'secondaryAlwaysOpen') && (st.monitorCount || 1) < 2) continue;
     const [type, label, hint] = SETTINGS[key];
-    const row = document.createElement('div'); row.className = 'srow' + (type === 'swatch' ? ' tall' : '');
-    const l = document.createElement('div'); l.className = 'lbl';
+    const row = document.createElement('div');
+    const visualsDim = key === 'visuals' && st.skin !== 'black';
+    row.className = 'srow' + (type === 'swatch' ? ' tall' : '') + (visualsDim ? ' dimmed' : '');
+    const l = document.createElement('div'); l.className = 'lbl'; l.dir = 'auto';
     const b = document.createElement('b'); b.textContent = label; l.appendChild(b);
-    const sub = type === 'swatch' ? ((s[key] || 'black') === 'black' ? 'Black' : THEMES[s[key]] ? THEMES[s[key]].name : '') : hint;
+    const sub = type === 'swatch' ? ((s[key] || 'black') === 'black' ? 'Black' : THEMES[s[key]] ? THEMES[s[key]].name : '') : visualsDim ? 'Only on the black theme (overridden by active theme)' : hint;
     if (sub) { const h = document.createElement('span'); h.textContent = sub; l.appendChild(h); }
     row.append(l, settingControl(key, s));
     pane.appendChild(row);
@@ -4093,7 +4294,7 @@ function pillHop() {
 }
 const blink = () => emote('blink', 120);
 (function faceLoop() {
-  if (cur === 'idle' && !st.tucked && st.face === 'eyes' && !face.className && !st.pillDrag && !mergePullActive) {
+  if (cur === 'idle' && !st.tucked && !st.game && !prefersReducedMotion && st.face === 'eyes' && !face.className && !st.pillDrag && !mergePullActive) {
     const r = Math.random(), night = new Date().getHours() < 6;
     const cpuHot = !st.game && ((st.telem.gpuTemp || 0) >= 82 || (st.telem.cpu || 0) >= 88);
     if (!st.net.online) { emote('confused', 2200); }
@@ -4118,18 +4319,9 @@ const blink = () => emote('blink', 120);
 })();
 // Periodic subtle glass gleam across the smoked surface while idle
 (function idleVibeLoop() {
-  if (!st.tucked && !st.pillDrag && !mergePullActive && Math.random() < 0.72) pillGleam(false);
+  if (!st.tucked && !st.game && !prefersReducedMotion && !st.pillDrag && !mergePullActive && Math.random() < 0.72) pillGleam(false);
   setTimeout(idleVibeLoop, 11000 + Math.random() * 9000);
 })();
-// the eyes follow the cursor (and softly glance toward the 2nd monitor when cursor leaves bounds)
-window.qazi.onCursor(({ x, y }) => {
-  if (st.pillDrag || mergePullActive) return;
-  const dx = x - window.innerWidth / 2, dy = y - 26, d = Math.hypot(dx, dy);
-  const k = d < 420 && d > 1 ? Math.min(1, d / 120) : 0;
-  const edgeBias = (st.dualMonitors && Math.abs(dx) > 320) ? Math.sign(dx) * 1.8 : 0;
-  face.style.setProperty('--lx', (k ? dx / d * 2.4 * k : edgeBias).toFixed(2) + 'px');
-  face.style.setProperty('--ly', (k ? dy / d * 1.6 * k : 0).toFixed(2) + 'px');
-});
 
 // ------------------------------------------------------------ boot
 let hinted = false, toured = false;
@@ -4147,7 +4339,6 @@ const applySettings = (s) => {
   document.body.classList.toggle('bat-idle', st.skin === 'batman' && cur === 'idle' && !st.tucked);
   document.body.classList.toggle('face-clock', s.face === 'clock');
   applyPal();
-  st.musicTheme = THEMES[s.musicTheme] ? s.musicTheme : 'sky';
   st.smartCopy = s.smartCopy !== false;
   st.react = s.musicReact !== false;
   st.soundFx = s.soundFx !== false;
@@ -4164,7 +4355,7 @@ const applySettings = (s) => {
   }
   if (!st.chameleonGlass) { document.body.classList.remove('bright-under'); document.documentElement.style.setProperty('--ch-r', '18'); document.documentElement.style.setProperty('--ch-g', '24'); document.documentElement.style.setProperty('--ch-b', '42'); }
   if (typeof updateLyricUi === 'function') updateLyricUi();
-  if (typeof glPoke === 'function') glPoke(480);
+  wakeVisuals();
   if (s.netAlerts === false) { st.net = { online: true, vpn: '', proxy: false }; paintStatus(); }
   st.calendar = CALENDARS.includes(s.calendar) ? s.calendar : 'gregorian';
   st.face = s.face === 'clock' ? 'clock' : 'eyes';
@@ -4173,7 +4364,13 @@ const applySettings = (s) => {
   syncMonitorBtn();
   st.settings = s; st.lastUser = s.lastUser || '';
   st.gen.len = Number(s.vaultLength) || 18; st.gen.symbols = s.vaultSymbols !== false;
-  if (st.stackOpen && st.stackKind === 'settings') { const y = stackList.scrollTop; renderStack(); stackList.scrollTop = y; }
+  if (st.stackOpen && st.stackKind === 'settings') {
+    const prevPane = stackList.querySelector('.set-pane');
+    const y = prevPane ? prevPane.scrollTop : 0;
+    renderStack();
+    const nextPane = stackList.querySelector('.set-pane');
+    if (nextPane) nextPane.scrollTop = y;
+  }
   tick(); render();
   if (!s.toured && !toured) {        // the first start: say hello and offer the list of what it can do
     toured = true;

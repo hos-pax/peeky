@@ -1,12 +1,13 @@
 // System monitor: processor, memory and network speed, measured once a second and only while the page shows them.
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use windows::core::{s, w, HSTRING};
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-use windows::Win32::Foundation::FILETIME;
+use windows::Win32::Foundation::{FreeLibrary, FILETIME};
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
@@ -14,6 +15,17 @@ use windows::Win32::System::Threading::GetSystemTimes;
 use crate::sys;
 
 pub static ON: AtomicBool = AtomicBool::new(false);
+static MON_WAKE: OnceLock<(Mutex<bool>, Condvar)> = OnceLock::new();
+fn wake_pair() -> &'static (Mutex<bool>, Condvar) {
+    MON_WAKE.get_or_init(|| (Mutex::new(false), Condvar::new()))
+}
+pub fn set_on(on: bool) {
+    ON.store(on, SeqCst);
+    let (m, cv) = wake_pair();
+    let mut g = m.lock().unwrap_or_else(|e| e.into_inner());
+    *g = on;
+    cv.notify_all();
+}
 
 fn ticks(f: FILETIME) -> u64 {
     ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64
@@ -64,15 +76,21 @@ struct Nvidia {
 impl Nvidia {
     unsafe fn open() -> Option<Self> {
         let lib = LoadLibraryW(w!("nvml.dll")).ok()?;
-        let init: unsafe extern "C" fn() -> i32 = std::mem::transmute(GetProcAddress(lib, s!("nvmlInit_v2"))?);
-        let by_index: unsafe extern "C" fn(u32, *mut *mut std::ffi::c_void) -> i32 = std::mem::transmute(GetProcAddress(lib, s!("nvmlDeviceGetHandleByIndex_v2"))?);
-        let temp = std::mem::transmute(GetProcAddress(lib, s!("nvmlDeviceGetTemperature"))?);
-        let rates = std::mem::transmute(GetProcAddress(lib, s!("nvmlDeviceGetUtilizationRates"))?);
+        let Some(init_p) = GetProcAddress(lib, s!("nvmlInit_v2")) else { let _ = FreeLibrary(lib); return None; };
+        let Some(by_index_p) = GetProcAddress(lib, s!("nvmlDeviceGetHandleByIndex_v2")) else { let _ = FreeLibrary(lib); return None; };
+        let Some(temp_p) = GetProcAddress(lib, s!("nvmlDeviceGetTemperature")) else { let _ = FreeLibrary(lib); return None; };
+        let Some(rates_p) = GetProcAddress(lib, s!("nvmlDeviceGetUtilizationRates")) else { let _ = FreeLibrary(lib); return None; };
+        let init: unsafe extern "C" fn() -> i32 = std::mem::transmute(init_p);
+        let by_index: unsafe extern "C" fn(u32, *mut *mut std::ffi::c_void) -> i32 = std::mem::transmute(by_index_p);
+        let temp = std::mem::transmute(temp_p);
+        let rates = std::mem::transmute(rates_p);
         if init() != 0 {
+            let _ = FreeLibrary(lib);
             return None;
         }
         let mut handle = std::ptr::null_mut();
         if by_index(0, &mut handle) != 0 || handle.is_null() {
+            let _ = FreeLibrary(lib);
             return None;
         }
         Some(Self { handle, temp, rates })
@@ -93,11 +111,19 @@ pub fn start() {
         let (mut was_on, mut emitted) = (false, false);
         let mut nvidia: Option<Option<Nvidia>> = None; // looked for the first time the monitor is opened
         loop {
-            // the first reading comes quickly after the panel opens, then once a second
-            std::thread::sleep(Duration::from_millis(if !ON.load(SeqCst) { 80 } else if emitted { 1000 } else { 220 }));
             if !ON.load(SeqCst) {
                 was_on = false;
                 emitted = false;
+                let (m, cv) = wake_pair();
+                let mut g = m.lock().unwrap_or_else(|e| e.into_inner());
+                while !*g && !ON.load(SeqCst) {
+                    g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
+                }
+                continue;
+            }
+            // the first reading comes quickly after the panel opens, then once a second
+            std::thread::sleep(Duration::from_millis(if emitted { 1000 } else { 220 }));
+            if !ON.load(SeqCst) {
                 continue;
             }
             let (now_cpu, now_net, secs) = (cpu_times(), net_bytes(), at.elapsed().as_secs_f64().max(0.05));

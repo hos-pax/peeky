@@ -291,22 +291,42 @@ pub fn generate(len: usize, symbols: bool) -> String {
         sets.push(SYMBOL);
     }
     let all: Vec<u8> = sets.concat();
-    let pick = |set: &[u8]| -> u8 {
+    let mut prng_state: u64 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x9e37_79b9_7f4a_7c15)
+        ^ ((std::process::id() as u64) << 32)
+        ^ 0xa076_1d64_78bd_642f;
+    let mut next_fallback_byte = || -> u8 {
+        prng_state = prng_state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = prng_state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) & 0xff) as u8
+    };
+    let mut pick = |set: &[u8]| -> u8 {
         let limit = 256 - (256 % set.len());
-        loop {
+        for _ in 0..32 {
             let mut b = [0u8; 1];
-            unsafe {
-                let _ = BCryptGenRandom(None, &mut b, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
-            }
-            if (b[0] as usize) < limit {
-                return set[b[0] as usize % set.len()];
+            let ok = unsafe { BCryptGenRandom(None, &mut b, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.is_ok();
+            let v = if ok { b[0] } else { next_fallback_byte() };
+            if (v as usize) < limit {
+                return set[v as usize % set.len()];
             }
         }
+        set[(next_fallback_byte() as usize) % set.len()]
     };
-    loop {
+    for _ in 0..64 {
         let out: Vec<u8> = (0..len).map(|_| pick(&all)).collect();
         if sets.iter().all(|s| out.iter().any(|c| s.contains(c))) {
             return String::from_utf8(out).unwrap_or_default();
         }
     }
+    let mut out: Vec<u8> = (0..len).map(|i| pick(sets[i % sets.len()])).collect();
+    // Fisher-Yates shuffle so guaranteed categories are not predictable at positions 0..sets.len()
+    for i in (1..out.len()).rev() {
+        let j = (next_fallback_byte() as usize) % (i + 1);
+        out.swap(i, j);
+    }
+    String::from_utf8(out).unwrap_or_default()
 }

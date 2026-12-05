@@ -140,6 +140,8 @@ pub fn temp_dir() -> PathBuf {
 
 /// A small rolling log: only unusual things are written (a click that never arrived, a window sitting on top…).
 pub fn log(msg: &str) {
+    static LOG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _g = LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = data_dir();
     let p = dir.join("island.log");
     if std::fs::metadata(&p).map(|m| m.len() > 256 * 1024).unwrap_or(false) {

@@ -3,6 +3,7 @@
   src: url("fonts/Vazirmatn-Persian.woff2") format("woff2");
   font-weight: 400 700;
   font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200D;
 }
 @font-face {
   font-family: "Orbitron";
@@ -15,10 +16,10 @@
   --lyr1: #6a45ff; --lyr2: #9466ff; --lyr3: #c08cff;
   --fx1: #38bdf8; --fx2: #818cf8; --fx3: #f472b6;
   --ch-r: 18; --ch-g: 24; --ch-b: 42; --ch-luma: 0.2;
-  --spring: cubic-bezier(.16, 1.24, .30, 1);
+  --spring: cubic-bezier(.16, 1, .3, 1);
   --ease: cubic-bezier(.20, .92, .28, 1);
-  --snap-curve: cubic-bezier(.34, 1.56, .64, 1);
-  --snap-curve: linear(0, 0.016 0.5%, 0.06 1%, 0.226 2%, 1.116 5.4%, 1.375 6.6%, 1.527 7.7%, 1.565 8.2%, 1.585 8.8%, 1.581 9.3%, 1.559 9.8%, 1.458 10.9%, 0.937 14.3%, 0.784 15.5%, 0.693 16.6%, 0.67 17.1%, 0.657 17.7%, 0.671 18.7%, 0.729 19.8%, 1.042 23.3%, 1.13 24.5%, 1.182 25.6%, 1.201 26.7%, 1.192 27.7%, 1.156 28.8%, 0.977 32.2%, 0.925 33.4%, 0.894 34.5%, 0.882 35.6%, 0.887 36.6%, 0.907 37.7%, 1.045 42.4%, 1.069 44.5%, 1.059 46.3%, 0.979 50.9%, 0.96 53.4%, 0.966 55.3%, 1.013 59.9%, 1.024 62.3%, 0.986 71.2%, 1.008 79.9%, 0.995 88.9%, 1);
+  --snap-curve: linear(0, 0.012 1%, 0.048 2.2%, 0.19 5%, 0.56 12%, 0.92 21%, 1.09 30%, 1.12 35%, 1.08 43%, 0.99 56%, 0.985 64%, 1.005 78%, 1);
+  --burst-curve: linear(0, 0.018 0.8%, 0.09 2%, 0.42 6%, 1.08 13%, 1.24 18%, 1.14 25%, 0.96 36%, 0.98 50%, 1.01 66%, 1);
   --glass-bg: rgba(7, 9, 15, 0.72);
   --glass-row: rgba(8, 10, 16, 0.75);
   --glass-sheen: linear-gradient(172deg, rgba(255, 255, 255, .15) 0%, rgba(255, 255, 255, .03) 38%, rgba(var(--ch-r), var(--ch-g), var(--ch-b), .24) 76%, rgba(255, 255, 255, .06) 100%);
@@ -27,8 +28,12 @@
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; user-select: none; }
-body { font-family: "Segoe UI Variable Text", "Segoe UI", "Vazirmatn", system-ui, sans-serif; color: #fff; font-size: 13px; -webkit-font-smoothing: antialiased; }
+body { font-family: "Vazirmatn", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #fff; font-size: 13px; letter-spacing: 0; -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.ib:focus-visible, .go:focus-visible, .seg button:focus-visible, .sw:focus-visible, .tm-chip:focus-visible, .lyr-chip:focus-visible, .vol-dev:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--fx1) 85%, #fff);
+  outline-offset: 2px;
+}
 
 /* ------------------------------------------------ deep frosted liquid-obsidian glass pill */
 #island {
@@ -54,6 +59,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 body.gl-glass-on #glass-gl { opacity: 1; }
 body.gl-glass-on:not(.scene) #island {
+  backdrop-filter: none;
   background: linear-gradient(172deg, rgba(255, 255, 255, .09) 0%, rgba(255, 255, 255, .01) 48%, rgba(var(--ch-r), var(--ch-g), var(--ch-b), .10) 100%), rgba(6, 8, 14, .34);
   box-shadow:
     0 10px 30px rgba(0, 0, 0, .52),
@@ -80,7 +86,7 @@ body.gl-glass-on:not(.scene) #island {
 body.bright-under #island {
   box-shadow: 0 8px 26px rgba(0, 0, 0, .58), inset 0 1.2px 0 rgba(255, 255, 255, .45), inset 0 0 0 1px rgba(15, 23, 42, .65);
 }
-#island.hover { transform: translateX(-50%) scale(1.035); box-shadow: 0 10px 30px rgba(0, 0, 0, .56), 0 0 22px color-mix(in srgb, var(--fx2) 32%, transparent), inset 0 1.2px 0 rgba(255, 255, 255, .44), inset 0 0 0 1px rgba(255, 255, 255, .24); }
+#island.hover { transform: translateX(-50%) scale(1.035); box-shadow: 0 10px 30px rgba(0, 0, 0, .56), 0 0 22px color-mix(in oklab, var(--fx2) 32%, transparent), inset 0 1.2px 0 rgba(255, 255, 255, .44), inset 0 0 0 1px rgba(255, 255, 255, .24); }
 /* tucked above the screen edge: only a 3px handle stays visible (or ultra-stealth sliver during fullscreen games) */
 #island.tucked, #island.tucked.hover { transform: translateX(-50%) translateY(-41px); box-shadow: none; background: rgba(6, 8, 13, .82); backdrop-filter: blur(8px); transition: width .22s var(--ease), transform .21s var(--ease); }
 #island.tucked.full { transform: translateX(-50%) translateY(-48px); }
@@ -103,9 +109,9 @@ body.bright-under #island {
   transition: width .16s, transform .08s ease-out, opacity .1s ease-out;
   box-shadow: 0 0 28px rgba(255, 255, 255, .62), inset 0 0 0 1.6px rgba(255, 255, 255, .85);
 }
-#island.merge-burst { animation: mergeBurst .54s var(--snap-curve); }
+#island.merge-burst { animation: mergeBurst .54s var(--burst-curve); }
 @keyframes mergeBurst {
-  0% { box-shadow: 0 0 36px rgba(255, 255, 255, .70), 0 0 22px color-mix(in srgb, var(--c3) 58%, transparent), inset 0 0 0 2px rgba(255, 255, 255, .92); transform: translateX(-50%) scale(1.17, 0.90); }
+  0% { box-shadow: 0 0 36px rgba(255, 255, 255, .70), 0 0 22px color-mix(in oklab, var(--c3) 58%, transparent), inset 0 0 0 2px rgba(255, 255, 255, .92); transform: translateX(-50%) scale(1.17, 0.90); }
   36% { transform: translateX(-50%) scale(0.95, 1.10); }
   100% { transform: translateX(-50%) scale(1); }
 }
@@ -115,18 +121,18 @@ body.bright-under #island {
 @keyframes pillHop { 0% { transform: translateX(-50%) translateY(0) scale(1); } 35% { transform: translateX(-50%) translateY(-2.5px) scale(1.06, .95); } 65% { transform: translateX(-50%) translateY(1px) scale(.98, 1.04); } 100% { transform: translateX(-50%) translateY(0) scale(1); } }
 
 /* bold, high-contrast backlit glow on texts & vector shapes over translucent glass */
-#island .view { z-index: 2; font-weight: 500; text-shadow: 0 1px 2px rgba(0, 0, 0, .98), 0 0 4px rgba(0, 0, 0, .92), 0 0 11px rgba(255, 255, 255, .58), 0 0 22px color-mix(in srgb, var(--c3) 65%, transparent); }
+#island .view { z-index: 2; font-weight: 500; text-shadow: 0 1px 2px rgba(0, 0, 0, .98), 0 0 4px rgba(0, 0, 0, .92), 0 0 11px rgba(255, 255, 255, .58), 0 0 22px color-mix(in oklab, var(--c3) 65%, transparent); }
 #island .dim, #island #m-artist, #island #n-body, #island #h-text, #island #t-date {
   color: rgba(255, 255, 255, .92);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .96), 0 0 4px rgba(0, 0, 0, .88), 0 0 10px rgba(255, 255, 255, .48), 0 0 20px color-mix(in srgb, var(--c2) 55%, transparent);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .96), 0 0 4px rgba(0, 0, 0, .88), 0 0 10px rgba(255, 255, 255, .48), 0 0 20px color-mix(in oklab, var(--c2) 55%, transparent);
 }
 #island #i-time, #island #t-time, #island #m-title, #island #n-title, #island #h-title, #island #tm-time, #island #g-pass, #island .strong {
   font-weight: 600; color: #fff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .99), 0 0 5px rgba(0, 0, 0, .94), 0 0 14px rgba(255, 255, 255, .74), 0 0 26px color-mix(in srgb, var(--c3) 78%, transparent);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .99), 0 0 5px rgba(0, 0, 0, .94), 0 0 14px rgba(255, 255, 255, .74), 0 0 26px color-mix(in oklab, var(--c3) 78%, transparent);
 }
 #island.sky .dim, #island.sky #m-artist { color: rgba(255, 255, 255, .94); }
 #island svg, #stack .row .ic svg {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .96)) drop-shadow(0 0 5px rgba(255, 255, 255, .55)) drop-shadow(0 0 10px color-mix(in srgb, var(--c3) 55%, transparent));
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .96)) drop-shadow(0 0 5px rgba(255, 255, 255, .55)) drop-shadow(0 0 10px color-mix(in oklab, var(--c3) 55%, transparent));
 }
 
 #glow {
@@ -150,14 +156,14 @@ body.bright-under #island {
 #seek.can:hover #seek-knob, #seek.can.scrub #seek-knob { transform: scale(1); }
 #island.tucked #seek { display: none; }
 
-/* ------------------------------------------------ views (cross-fade + blur, like the real island) */
+/* compositor-only view cross-fade & scale transitions */
 .view {
   position: absolute; top: 0; left: 50%; height: var(--h);
   display: flex; align-items: center; gap: 8px; padding: 0 6px; white-space: nowrap;
-  opacity: 0; transform: translateX(-50%) scale(.90); filter: blur(6px); pointer-events: none;
-  transition: opacity .13s ease, transform .23s var(--spring), filter .16s ease;
+  opacity: 0; transform: translateX(-50%) scale(.92); pointer-events: none;
+  transition: opacity .13s cubic-bezier(.7, 0, .84, 0), transform .20s var(--spring);
 }
-.view.on { opacity: 1; transform: translateX(-50%); filter: none; pointer-events: auto; transition-delay: .02s; }
+.view.on { opacity: 1; transform: translateX(-50%) scale(1); pointer-events: auto; transition-delay: .02s; }
 
 .dim { color: var(--dim); font-size: 12px; }
 .strong { font-weight: 600; }
@@ -182,8 +188,9 @@ body.bright-under #island {
 
 /* scrolling text: long lines travel back and forth so they can be read in full */
 .mqbox { display: inline-block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: middle; }
+.mqbox > .mq { display: inline-block; padding: 0 6px; }
 .mqbox.mq-on { text-overflow: clip; -webkit-mask-image: linear-gradient(90deg, transparent, #000 9px, #000 calc(100% - 9px), transparent); }
-.mqbox.mq-on > .mq { display: inline-block; padding: 0 9px; will-change: transform; }
+.mqbox.mq-on > .mq { will-change: transform; }
 
 /* idle */
 [data-view="idle"] { padding: 0 16px; gap: 6px; }
@@ -191,8 +198,6 @@ body.bright-under #island {
 #bat-cowl { display: none; }
 #i-time { font-weight: 600; font-size: 13.5px; font-variant-numeric: tabular-nums; letter-spacing: .2px; }
 #i-time.count { color: #ffb84d; }
-#i-dot { width: 6px; height: 6px; border-radius: 50%; background: #ff3b5c; display: none; }
-#i-dot.on { display: block; }
 
 /* tools */
 [data-view="tools"] { padding: 0 8px 0 11px; gap: 5px; }
@@ -223,7 +228,7 @@ body.bright-under #island {
 /* media */
 [data-view="media"] { gap: 7px; padding: 0 5px 0 6px; }
 #art { flex: none; width: 24px; height: 24px; border-radius: 7px; background: linear-gradient(135deg, #ffffff38, #ffffff14) center/cover; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); transition: transform .2s var(--spring), box-shadow .2s ease; }
-#art.lyr-beat { transform: scale(1.13); box-shadow: 0 0 15px color-mix(in srgb, var(--lyr3) 86%, transparent), 0 0 5px var(--lyr2); }
+#art.lyr-beat { transform: scale(1.13); box-shadow: 0 0 15px color-mix(in oklab, var(--lyr3) 86%, transparent), 0 0 5px var(--lyr2); }
 #art svg { width: 13px; height: 13px; }
 .meta { max-width: 150px; min-width: 40px; line-height: 1.18; margin-right: 2px; transition: width .22s var(--spring), max-width .22s var(--spring); }
 .meta.has-lyric { width: auto; min-width: 58px; max-width: 312px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
@@ -250,12 +255,12 @@ body.bright-under #island {
 }
 .lw.lit {
   color: rgba(255, 255, 255, .94);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .98), 0 0 11px color-mix(in srgb, var(--lyr2) 78%, transparent);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .98), 0 0 11px color-mix(in oklab, var(--lyr2) 78%, transparent);
 }
 .lw.now {
   color: #fff; font-weight: 700;
   transform: translateY(-1.8px) scale(1.11);
-  text-shadow: 0 1px 2px #000, 0 0 12px #fff, 0 0 20px var(--lyr3), 0 0 30px color-mix(in srgb, var(--lyr1) 90%, transparent);
+  text-shadow: 0 1px 2px #000, 0 0 12px #fff, 0 0 20px var(--lyr3), 0 0 30px color-mix(in oklab, var(--lyr1) 90%, transparent);
 }
 .lw.now::after {
   content: ""; position: absolute; left: 4%; right: 4%; bottom: -1.5px; height: 2px; border-radius: 2px;
@@ -323,7 +328,7 @@ body.bright-under #island {
 #v-app { font-size: 11px; font-weight: 600; color: #7dd3fc; max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
 #v-app:empty { display: none; }
 .vbar { width: 110px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .18); overflow: hidden; }
-.vbar i { display: block; height: 100%; width: 50%; background: linear-gradient(90deg, var(--fx1), var(--fx3)); box-shadow: 0 0 8px color-mix(in srgb, var(--fx1) 70%, transparent); border-radius: 3px; transition: width .1s ease-out; }
+.vbar i { display: block; height: 100%; width: 50%; background: linear-gradient(90deg, var(--fx1), var(--fx3)); box-shadow: 0 0 8px color-mix(in oklab, var(--fx1) 70%, transparent); border-radius: 3px; transition: width .1s ease-out; }
 #v-num { width: 24px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
 .vol-dev { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px 0 6px; border-radius: 11px; background: rgba(255, 255, 255, .11); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .20); font-size: 10.5px; font-weight: 600; color: #bae6fd; max-width: 118px; overflow: hidden; flex: none; transition: background .15s, transform .2s var(--spring), color .15s; }
 .vol-dev:hover { background: rgba(125, 211, 252, .26); color: #fff; transform: scale(1.04); }
@@ -347,7 +352,7 @@ body.bright-under #island {
 .lyr-q input:focus { border-color: #38bdf8; }
 .row.lyr { height: auto; min-height: 29px; padding: 5px 10px; gap: 8px; align-items: flex-start; border-radius: 11px; opacity: .78; transition: opacity .18s, background .18s, transform .2s var(--spring); }
 .row.lyr.past { opacity: .42; }
-.row.lyr.active { opacity: 1; background: linear-gradient(90deg, color-mix(in srgb, var(--c1) 28%, rgba(255,255,255,.10)), color-mix(in srgb, var(--c3) 22%, rgba(255,255,255,.06))); box-shadow: inset 2.5px 0 0 #7dd3fc, 0 2px 12px color-mix(in srgb, var(--c2) 28%, transparent); }
+.row.lyr.active { opacity: 1; background: linear-gradient(90deg, color-mix(in oklab, var(--c1) 28%, rgba(255,255,255,.10)), color-mix(in oklab, var(--c3) 22%, rgba(255,255,255,.06))); box-shadow: inset 2.5px 0 0 #7dd3fc, 0 2px 12px color-mix(in oklab, var(--c2) 28%, transparent); }
 .row.lyr:hover { opacity: 1; background: rgba(255, 255, 255, .12); }
 .lyr-t { font-size: 10px; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .44); padding-top: 2px; flex: none; }
 .row.lyr.active .lyr-t { color: #7dd3fc; }
@@ -358,10 +363,28 @@ body.bright-under #island {
 [data-view="game"] { padding: 0 14px 0 11px; gap: 8px; }
 #gm-stats { font-size: 12px; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 
-/* timer */
-[data-view="timer"] { padding: 0 6px 0 12px; gap: 6px; }
-#tm-time { font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; min-width: 46px; text-align: center; }
+/* timer & quick focus presets */
+[data-view="timer"] { padding: 0 6px 0 11px; gap: 5px; }
+#tm-time { font-weight: 600; font-size: 13.5px; font-variant-numeric: tabular-nums; min-width: 44px; text-align: center; }
 #tm-time.done { color: #ff6b6b; }
+.tm-chip {
+  height: 20px; padding: 0 6.5px; border-radius: 10px;
+  font-size: 10.5px; font-weight: 600; flex: none;
+  background: rgba(255, 255, 255, .10); color: rgba(255, 255, 255, .86);
+  transition: background .15s, color .15s, transform .18s var(--spring);
+}
+.tm-chip:hover { background: rgba(255, 255, 255, .22); color: #fff; }
+.tm-chip:active { transform: scale(.92); }
+.tm-chip.on { background: rgba(251, 191, 36, .24); color: #fde68a; box-shadow: inset 0 0 0 1px rgba(251, 191, 36, .48); }
+#tm-prog {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 0 0 18px 18px;
+  pointer-events: none; z-index: 4; transform-origin: left center; transform: scaleX(0); opacity: 0;
+  background: linear-gradient(90deg, #f59e0b, #fbbf24, #fde68a);
+  box-shadow: 0 0 8px rgba(251, 191, 36, .65);
+  transition: opacity .18s ease, transform .25s linear;
+}
+#tm-prog.on { opacity: .95; }
+#island.tucked #tm-prog { opacity: 0; }
 
 /* tiny inline message (e.g. picked color) */
 #flash { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; gap: 7px; background: rgba(8, 10, 16, .74); backdrop-filter: blur(12px); font-weight: 600; font-size: 12.5px; opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; text-shadow: 0 1px 3px rgba(0,0,0,.8), 0 0 10px rgba(255,255,255,.18); }
@@ -451,7 +474,6 @@ body.bright-under #island {
 #i-face.gulp i { transform: translate(var(--lx), var(--ly)) scale(1.38, 1.32); box-shadow: 0 0 16px rgba(125, 211, 252, .95); }
 
 /* ------------------------------------------------ Antigravity agent pulse & Watchdog cards (#t-agent only; keep idle clean & symmetric) */
-#i-pulse { display: none !important; }
 .agent-chip { display: none; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 9px; font-size: 9.5px; font-weight: 700; letter-spacing: .04em; cursor: pointer; background: rgba(56, 189, 248, .18); color: #bae6fd; box-shadow: inset 0 0 0 1px rgba(56, 189, 248, .42); flex: none; }
 .agent-chip.on { display: inline-flex; }
 .agent-chip.working i { width: 5.5px; height: 5.5px; border-radius: 50%; background: #38bdf8; box-shadow: 0 0 8px #38bdf8; animation: livePulse 1s ease-in-out infinite; }
@@ -678,8 +700,11 @@ body.daylight #island .sep { background: rgba(24, 34, 47, .25); }
 .row.vault.sel { background: var(--glass-sheen), rgba(24, 24, 38, .72); box-shadow: 0 3px 12px rgba(0, 0, 0, .38), inset 0 0 0 1.5px rgba(169, 139, 255, .65); }
 
 @media (prefers-reduced-motion: reduce) {
-  #island, .row, #i-face i { transition-duration: .12s; }
-  #island.bump, #island.merge-burst, #stack.fresh .row, .bat-chip.chg .bat-bolt, .live-dot { animation: none; }
+  #island, .row, .view, #i-face, #i-face i, #i-cowl { transition-duration: .12s; }
+  .view { transform: translateX(-50%) !important; }
+  #island.bump, #island.merge-burst, #island.hop, #stack.fresh .row, #stack.fresh .set-card, .bat-chip.chg .bat-bolt, .live-dot,
+  body.skin-batman #i-cowl, .parked #in-icon, [data-view="drop"] .glyph, #i-face.agent i, #i-face.dizzy i,
+  .rs-arr, #edge, .lyr-inst i, .sw.busy::after { animation: none !important; }
 }
 .row .act.ok { color: #34d399; background: rgba(52, 211, 153, .14); }
 /* a password step waiting on the pill while another window is used: its icon breathes */
@@ -809,6 +834,7 @@ body.daylight #island .sep { background: rgba(24, 34, 47, .25); }
 .set-pane { flex: 1; min-width: 0; padding: 6px 14px 8px 14px; overflow-y: auto; scrollbar-width: none; }
 .set-pane::-webkit-scrollbar { display: none; }
 .srow { display: flex; align-items: center; gap: 10px; min-height: 39px; padding: 4px 0; box-shadow: inset 0 -1px 0 rgba(255, 255, 255, .06); animation: srowin .18s ease-out both; }
+.srow.dimmed { opacity: .52; }
 .srow:last-child { box-shadow: none; }
 @keyframes srowin { from { opacity: 0; } }
 .srow .lbl { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
@@ -859,7 +885,7 @@ body.skin-batman #island {
     inset -1px 0 2px rgba(147, 197, 253, .18),
     inset 0 0 0 1px rgba(100, 116, 139, .26);
 }
-body.skin-batman.bat-idle #island,
+body.skin-batman.bat-idle:not(.face-clock) #island,
 body.skin-batman #island.tucked:not(.full):not(.game),
 body.skin-batman #island.tucked.hover:not(.full):not(.game) {
   background: transparent !important;
@@ -867,8 +893,13 @@ body.skin-batman #island.tucked.hover:not(.full):not(.game) {
   box-shadow: none !important;
   overflow: visible;
 }
-body.skin-batman.bat-idle #island::after,
-body.skin-batman.bat-idle #island::before,
+body.skin-batman.bat-idle.face-clock #island {
+  background: linear-gradient(178deg, rgba(14, 20, 34, .92) 0%, rgba(5, 8, 15, .94) 100%) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .72), inset 0 1px 0 rgba(219, 234, 254, .22), inset 0 0 0 1px rgba(100, 116, 139, .24) !important;
+  overflow: visible;
+}
+body.skin-batman.bat-idle:not(.face-clock) #island::after,
+body.skin-batman.bat-idle:not(.face-clock) #island::before,
 body.skin-batman.bat-idle #sky { opacity: 0 !important; }
 body.skin-batman [data-view="idle"] { min-width: 90px; padding: 0 13px; justify-content: center; overflow: visible; }
 body.skin-batman #glow { top: 14px; }
@@ -899,13 +930,13 @@ body.skin-batman #i-cowl {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
   width: 64px; height: 68px; margin-top: 2px; flex: none;
   filter: drop-shadow(0 5px 11px rgba(0, 0, 0, .82));
-  transition: transform .22s var(--spring);
-}
-body.skin-batman #island.hover #i-cowl { transform: scale(1.045); }
-body.skin-batman #bat-cowl {
-  display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; user-select: none;
   transform-origin: 50% 42%;
   animation: batCowlBreathe 3.8s ease-in-out infinite alternate;
+  transition: scale .22s var(--spring);
+}
+body.skin-batman #island.hover #i-cowl { scale: 1.045; }
+body.skin-batman #bat-cowl {
+  display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; user-select: none;
 }
 @keyframes batCowlBreathe {
   0% { transform: scale(1) translateY(0); }
@@ -926,7 +957,6 @@ body.skin-batman #island.hover #i-face {
     drop-shadow(0 0 6.5px rgba(224, 242, 254, 1))
     drop-shadow(0 0 13px rgba(147, 197, 253, .82));
 }
-body.skin-batman #i-face::before { display: none; }
 body.skin-batman #i-face i,
 body.skin-batman #i-face.radar i,
 body.skin-batman #i-face.hot i,

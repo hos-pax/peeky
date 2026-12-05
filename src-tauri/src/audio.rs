@@ -224,9 +224,33 @@ unsafe fn capture() -> windows::core::Result<()> {
         last_emit = Instant::now();
         // with nothing playing the device delivers no packets at all: that is silence, not "keep the last sound"
         let stale = last_packet.elapsed() > Duration::from_millis(120);
-        for i in 0..n {
-            re[i] = if stale { 0.0 } else { ring[(wpos + i) % n] * window[i] };
-            im[i] = 0.0;
+        if stale {
+            if quiet_since.is_none() {
+                quiet_since = Some(Instant::now());
+            }
+            if quiet_since.is_some_and(|t| t.elapsed() > Duration::from_millis(600)) {
+                continue;
+            }
+        }
+        let mut ring_energy = 0f32;
+        if !stale {
+            for i in 0..n {
+                let v = ring[(wpos + i) % n];
+                ring_energy = ring_energy.max(v.abs());
+                re[i] = v * window[i];
+                im[i] = 0.0;
+            }
+        } else {
+            re.fill(0.0);
+            im.fill(0.0);
+        }
+        if !stale && ring_energy < 0.0005 {
+            if quiet_since.is_none() {
+                quiet_since = Some(Instant::now());
+            }
+            if quiet_since.is_some_and(|t| t.elapsed() > Duration::from_millis(600)) {
+                continue;
+            }
         }
         fft(&mut re, &mut im);
         let mut peak = 0f32;

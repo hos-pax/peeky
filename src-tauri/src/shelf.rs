@@ -207,15 +207,30 @@ pub fn add_url(url: &str) -> Value {
     }
     payload(&SHELF.lock().unwrap())
 }
+fn remove_temp_if_ours(path: &str) {
+    let tmp = sys::temp_dir().to_string_lossy().to_ascii_lowercase();
+    if path.to_ascii_lowercase().starts_with(&tmp) {
+        let _ = std::fs::remove_file(path);
+    }
+}
 pub fn remove(path: &str) {
     let mut s = SHELF.lock().unwrap();
+    let had = s.iter().any(|f| f.path == path);
     s.retain(|f| f.path != path);
-    sys::emit("shelf", payload(&s));
+    drop(s);
+    if had {
+        remove_temp_if_ours(path);
+    }
+    sys::emit("shelf", payload(&SHELF.lock().unwrap()));
 }
 pub fn clear() {
     let mut s = SHELF.lock().unwrap();
-    s.clear();
-    sys::emit("shelf", payload(&s));
+    let paths: Vec<String> = s.drain(..).map(|f| f.path).collect();
+    drop(s);
+    for p in paths {
+        remove_temp_if_ours(&p);
+    }
+    sys::emit("shelf", Value::Array(Vec::new()));
 }
 pub fn reveal(path: &str) {
     if SHELF.lock().unwrap().iter().any(|f| f.path == path) && Path::new(path).exists() {
