@@ -234,11 +234,13 @@ pub fn start() {
                 timed("telegram", || notifs.poll_telegram());
             }
             if every("cover", 300) {
+                let mut any_game = false;
                 for (label, ih) in hit::windows_snapshot() {
                     let s = timed("cover", || cover_state_for(me, ih));
                     if s >= 0 {
                         let full = timed("full", || foreground_fullscreen_for(me, ih));
                         let game = full && settings::flag("gameStealth") && telemetry::classify_fullscreen_is_game(me, ih);
+                        any_game |= game;
                         let s = s + if full { 10 } else { 0 } + if game { 100 } else { 0 };
                         let entry = cover_map.entry(label.clone()).or_insert((-1, -1));
                         // report only once the state has been stable for two polls
@@ -249,6 +251,8 @@ pub fn start() {
                         entry.1 = s;
                     }
                 }
+                telemetry::set_game_active(any_game);
+                crate::persian::set_paused(any_game);
             }
             if every("clip", 300) {
                 let n = timed("clip", clip::sequence);

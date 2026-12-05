@@ -63,17 +63,9 @@ fn watchdog_clean() -> Value {
 fn watchdog_kill(pid: u32) -> bool {
     telemetry::kill_pid(pid)
 }
-#[tauri::command(async)]
-fn agy_hub_get() -> Value {
-    telemetry::agy_hub_data()
-}
 #[tauri::command]
 fn agy_focus() -> bool {
     telemetry::focus_antigravity()
-}
-#[tauri::command]
-fn agy_open(path: String, reveal: bool) -> bool {
-    telemetry::agy_open_path(&path, reveal)
 }
 #[tauri::command]
 fn persian_fix(mode: String, text: String) -> Value {
@@ -83,6 +75,17 @@ fn persian_fix(mode: String, text: String) -> Value {
     } else {
         let (out, lang) = persian::fix_layout_auto(&text);
         serde_json::json!({ "text": out, "lang": lang })
+    }
+}
+#[tauri::command]
+fn persian_rescue_now() -> bool {
+    persian::trigger_rescue_now()
+}
+#[tauri::command]
+fn persian_probe(raw: String, lang: String) -> Value {
+    match persian::analyze_mistype(&raw, None, &lang, false) {
+        Some((to, fixed)) => serde_json::json!({ "hit": true, "lang": to, "fixed": fixed }),
+        None => serde_json::json!({ "hit": false }),
     }
 }
 #[tauri::command]
@@ -555,11 +558,11 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             set_interactive, set_pill_width, set_stack_open, set_typing, lost_click, pill_drag_start, switch_monitor, monitor_state, toggle_dual,
             media, seek, set_volume, toggle_mute, set_viz, notif_act, notif_dismiss, notif_clear,
-            clips_get, clip_copy, clip_pin, clip_remove, clips_clear, copy_text, persian_fix,
+            clips_get, clip_copy, clip_pin, clip_remove, clips_clear, copy_text, persian_fix, persian_rescue_now, persian_probe,
             shelf_get, shelf_add, shelf_add_data, shelf_add_url, shelf_remove, shelf_clear, shelf_reveal, shelf_drag, open_download,
             settings_get, settings_set, action, open_url, ocr_done, speedo_cmd, update_check, update_install,
             notes_get, note_save, note_pin, note_fired, note_remove,
-            telemetry_get, watchdog_scan, watchdog_clean, watchdog_kill, agy_hub_get, agy_focus, agy_open,
+            telemetry_get, watchdog_scan, watchdog_clean, watchdog_kill, agy_focus,
             lyrics_get, lyrics_search, lyrics_pick, lyrics_offset, audio_outputs, audio_set_output, audio_cycle_output,
             vault_list, vault_generate, vault_save, vault_edit, fg_context, set_mon, beam_start, beam_stop, beam_pick_dir, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out
         ])

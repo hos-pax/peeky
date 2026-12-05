@@ -1162,23 +1162,37 @@ pub fn start() {
 /// Low-level hover mouse wheel hook: allows smooth OS/Music & Shift+App volume control while cursor is on the island
 /// even when the island window uses WS_EX_NOACTIVATE (unfocused).
 unsafe extern "system" fn ll_mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 && wparam.0 as u32 == WM_MOUSEWHEEL && WHEEL_ENABLE.load(std::sync::atomic::Ordering::Relaxed) {
-        let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
-        let x = info.pt.x;
-        let y = info.pt.y;
-        if x >= WHEEL_L.load(std::sync::atomic::Ordering::Relaxed)
-            && x <= WHEEL_R.load(std::sync::atomic::Ordering::Relaxed)
-            && y >= WHEEL_T.load(std::sync::atomic::Ordering::Relaxed)
-            && y <= WHEEL_B.load(std::sync::atomic::Ordering::Relaxed)
-        {
-            let raw_delta = ((info.mouseData >> 16) as u16) as i16;
-            let notches = raw_delta as f32 / 120.0;
-            let shift = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
-            if notches.abs() > 0.01 {
-                if let Some(tx) = WHEEL_TX.get() {
-                    let _ = tx.try_send((notches, shift));
+    if code == HC_ACTION as i32 {
+        let msg_id = wparam.0 as u32;
+        if matches!(msg_id, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
+            let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+            let x = info.pt.x;
+            let y = info.pt.y;
+            let on_island = x >= WHEEL_L.load(std::sync::atomic::Ordering::Relaxed)
+                && x <= WHEEL_R.load(std::sync::atomic::Ordering::Relaxed)
+                && y >= WHEEL_T.load(std::sync::atomic::Ordering::Relaxed)
+                && y <= WHEEL_B.load(std::sync::atomic::Ordering::Relaxed);
+            if !on_island {
+                persian::on_caret_interrupt();
+            }
+        } else if msg_id == WM_MOUSEWHEEL && WHEEL_ENABLE.load(std::sync::atomic::Ordering::Relaxed) {
+            let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+            let x = info.pt.x;
+            let y = info.pt.y;
+            if x >= WHEEL_L.load(std::sync::atomic::Ordering::Relaxed)
+                && x <= WHEEL_R.load(std::sync::atomic::Ordering::Relaxed)
+                && y >= WHEEL_T.load(std::sync::atomic::Ordering::Relaxed)
+                && y <= WHEEL_B.load(std::sync::atomic::Ordering::Relaxed)
+            {
+                let raw_delta = ((info.mouseData >> 16) as u16) as i16;
+                let notches = raw_delta as f32 / 120.0;
+                let shift = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
+                if notches.abs() > 0.01 {
+                    if let Some(tx) = WHEEL_TX.get() {
+                        let _ = tx.try_send((notches, shift));
+                    }
+                    return LRESULT(1);
                 }
-                return LRESULT(1);
             }
         }
     }
@@ -1223,13 +1237,76 @@ pub fn start_wheel_hook() {
     });
 }
 
-/// Global shortcuts: Ctrl+Alt+N note, Ctrl+Alt+T OCR, Ctrl+Alt+F En<->Fa rescue, Ctrl+Alt+Z ZWNJ polish, Ctrl+Alt+G game HUD.
+/// Low-level ephemeral keyboard watcher for smart mistype detection & single-key F8 rescue (never logs or stores keys).
+unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 && PERSIAN_HOTKEY_WANTED.load(SeqCst) {
+        let msg_id = wparam.0 as u32;
+        if msg_id == WM_KEYDOWN || msg_id == WM_SYSKEYDOWN {
+            let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+            let injected = (kb.flags.0 & LLKHF_INJECTED.0) != 0 || kb.dwExtraInfo == persian::PEEKY_SYNTH_TAG;
+            if !injected && !persian::is_paused() {
+                let vk = kb.vkCode;
+                let shift = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
+                let ctrl = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
+                let alt = (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0;
+                let win = (((GetAsyncKeyState(VK_LWIN.0 as i32) as u16) | (GetAsyncKeyState(VK_RWIN.0 as i32) as u16)) & 0x8000) != 0;
+                let mods = ctrl || alt || win;
+                let is_pure_mod = matches!(
+                    vk as u16,
+                    v if v == VK_SHIFT.0
+                        || v == VK_LSHIFT.0
+                        || v == VK_RSHIFT.0
+                        || v == VK_CONTROL.0
+                        || v == VK_LCONTROL.0
+                        || v == VK_RCONTROL.0
+                        || v == VK_MENU.0
+                        || v == VK_LMENU.0
+                        || v == VK_RMENU.0
+                        || v == VK_LWIN.0
+                        || v == VK_RWIN.0
+                        || v == VK_CAPITAL.0
+                );
+
+                // F8 is completely untouched normally; only consumed during the ~5s mistype alert window
+                if !mods && vk == VK_F8.0 as u32 && persian::claim_rescue_window() {
+                    return LRESULT(1);
+                }
+                if !is_pure_mod {
+                    let caps = (GetKeyState(VK_CAPITAL.0 as i32) as u16 & 0x0001) != 0;
+                    persian::push_key_event(persian::KeyMsg::Key {
+                        vk,
+                        scan: kb.scanCode,
+                        shift,
+                        caps,
+                        mods,
+                    });
+                }
+            } else if (kb.flags.0 & LLKHF_INJECTED.0) != 0 && kb.dwExtraInfo != persian::PEEKY_SYNTH_TAG {
+                persian::on_caret_interrupt();
+            }
+        }
+    }
+    CallNextHookEx(None, code, wparam, lparam)
+}
+
+/// Global shortcuts: Ctrl+Alt+N note, Ctrl+Alt+T OCR, Ctrl+Alt+G game HUD + passive smart mistype watcher.
 pub static HOTKEY_WANTED: AtomicBool = AtomicBool::new(true);
 pub static PERSIAN_HOTKEY_WANTED: AtomicBool = AtomicBool::new(true);
 pub fn start_hotkey() {
+    persian::ensure_watcher_started();
+    std::thread::spawn(|| unsafe {
+        let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_keyboard_proc), None, 0);
+        if let Ok(hh) = hook {
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            let _ = UnhookWindowsHookEx(hh);
+        }
+    });
     std::thread::spawn(|| unsafe {
         let mut have_core = false;
-        let mut have_persian = false;
         loop {
             let want_core = HOTKEY_WANTED.load(SeqCst);
             if want_core && !have_core {
@@ -1247,28 +1324,12 @@ pub fn start_hotkey() {
                 let _ = UnregisterHotKey(None, 5);
                 have_core = false;
             }
-            let want_fa = PERSIAN_HOTKEY_WANTED.load(SeqCst);
-            if want_fa && !have_persian {
-                have_persian = true;
-                if RegisterHotKey(None, 3, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'F' as u32).is_err() {
-                    sys::log("Ctrl+Alt+F is taken by another program");
-                }
-                if RegisterHotKey(None, 4, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'Z' as u32).is_err() {
-                    sys::log("Ctrl+Alt+Z is taken by another program");
-                }
-            } else if !want_fa && have_persian {
-                let _ = UnregisterHotKey(None, 3);
-                let _ = UnregisterHotKey(None, 4);
-                have_persian = false;
-            }
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 if msg.message == WM_HOTKEY {
                     match msg.wParam.0 {
                         1 => sys::emit_to("main", "hotkey", "note"),
                         2 => crate::ocr::start(),
-                        3 => persian::rescue_selection("layout"),
-                        4 => persian::rescue_selection("zwnj"),
                         5 => sys::emit("hotkey", "game-peek"),
                         _ => {}
                     }

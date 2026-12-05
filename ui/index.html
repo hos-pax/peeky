@@ -27,7 +27,7 @@
     <span id="t-date" class="dim" dir="auto" title="Click to switch calendar"></span>
     <span id="t-bat" class="bat-chip dim"></span>
     <span id="t-net" class="tag"></span>
-    <span id="t-agent" class="agent-chip" title="Antigravity & System Watchdog"></span>
+    <span id="t-agent" class="agent-chip" title="Antigravity Agent Pulse — Click to focus"></span>
     <span class="sep"></span>
     <button class="ib hidden" id="t-track" data-icon="note" title="Back to now playing"></button>
     <button class="ib" id="t-play" data-icon="play" title="Play / Pause"></button>
@@ -38,7 +38,7 @@
     <button class="ib" data-act="mon" id="t-mon" data-icon="pulse" title="Processor, memory and network"></button>
     <button class="ib" data-act="beam" id="t-beam" data-icon="phone" title="Send to phone / get from phone"></button>
     <button class="ib" data-act="vault" id="t-vault" data-icon="key" title="Passwords"></button>
-    <button class="ib" data-act="watchdog" id="t-watch" data-icon="activity" title="System Telemetry, Render/Build Watchdog, Persian Rescue & Focus"></button>
+    <button class="ib" data-act="watchdog" id="t-watch" data-icon="activity" title="System Telemetry, Watchdog & Focus Soundscape"></button>
     <button class="ib hidden" data-act="speedo" id="t-speedo" data-icon="shield" title="Speedo VPN"></button>
     <button class="ib" data-act="timer" data-icon="timer" title="Timer"></button>
     <button class="ib hidden" data-act="shelf" id="t-shelf" data-icon="tray" draggable="true" title="File shelf — click to see the files, drag this button to take them all"></button>
@@ -77,6 +77,16 @@
     <span id="h-icon" class="glyph"></span>
     <span id="h-title" class="strong" dir="auto"></span>
     <span id="h-text" class="mqbox" dir="auto"><span class="mq"></span></span>
+  </div>
+
+  <!-- smart mistyped-layout auto-rescue banner (click or press F8 during countdown) -->
+  <div class="view" data-view="rescue" title="Click or press F8 to convert text & switch keyboard">
+    <span id="rs-icon" class="glyph blue" data-icon="wand"></span>
+    <span id="rs-from" class="dim" dir="auto"></span>
+    <span class="rs-arr">→</span>
+    <span id="rs-to" class="strong" dir="auto"></span>
+    <kbd id="rs-key">F8</kbd>
+    <i id="rs-bar"></i>
   </div>
 
   <!-- a file is being dragged over the pill -->

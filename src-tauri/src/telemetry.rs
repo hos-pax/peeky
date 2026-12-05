@@ -100,11 +100,23 @@ const KNOWN_CREATIVE: &[&str] = &[
     "afterfx", "aerender", "adobe premiere pro", "adobe media encoder", "blender",
     "resolve", "cinema 4d", "ffmpeg", "handbrakecli", "handbrake", "topaz", "davinci",
 ];
-const KNOWN_DEV_AI: &[&str] = &[
-    "cargo", "rustc", "cl", "link", "lld", "node", "vite", "esbuild", "next",
-    "python", "ollama", "llama-server", "docker", "msbuild",
-];
 const KNOWN_IO: &[&str] = &["7z", "7zg", "winrar", "yt-dlp", "aria2c"];
+
+// Interactive IDEs, AI hosts, browsers, terminals, and games must NEVER trigger false-positive heavy-done alerts.
+const IGNORED_ALERT_STEMS: &[&str] = &[
+    "antigravity", "language_server", "code", "cursor", "windsurf", "devenv",
+    "node", "python", "pwsh", "powershell", "cmd", "windowsterminal", "wt",
+    "chrome", "opera", "msedge", "brave", "firefox", "vivaldi", "msedgewebview2",
+    "explorer", "dwm", "peeky", "qazi", "discord", "telegram", "spotify", "obs64",
+    "cs2", "csgo", "dota2", "valorant", "fortnite", "gta5", "rdr2", "eldenring",
+    "cyberpunk2077", "r5apex", "robloxplayerbeta", "javaw", "minecraft",
+    "steam", "steamwebhelper", "epicgameslauncher", "riotclientservices", "faceit", "vgc",
+];
+
+static GAME_ACTIVE: AtomicBool = AtomicBool::new(false);
+pub fn set_game_active(on: bool) {
+    GAME_ACTIVE.store(on, SeqCst);
+}
 
 #[derive(Clone)]
 struct ProcSample {
@@ -124,6 +136,7 @@ pub struct TelemetryState {
     prev_procs: HashMap<u32, ProcSample>,
     prev_tick: Instant,
     active_heavy: HashMap<u32, ActiveHeavy>,
+    last_heavy_alert: HashMap<String, Instant>,
     agent_working_since: Option<Instant>,
     agent_had_work: bool,
     agent_settled_polls: u8,
@@ -139,6 +152,7 @@ impl TelemetryState {
             prev_procs: HashMap::new(),
             prev_tick: Instant::now(),
             active_heavy: HashMap::new(),
+            last_heavy_alert: HashMap::new(),
             agent_working_since: None,
             agent_had_work: false,
             agent_settled_polls: 0,
@@ -231,6 +245,8 @@ fn sample_heavy_processes(state: &mut TelemetryState) -> (Vec<Value>, Vec<(Strin
     state.prev_tick = Instant::now();
     let logical_cpus = std::thread::available_parallelism().map(|n| n.get() as f64).unwrap_or(8.0);
     let me = std::process::id();
+    let fg_pid = unsafe { sys::pid_of(GetForegroundWindow()) };
+    let in_game = GAME_ACTIVE.load(SeqCst);
 
     let mut next_samples: HashMap<u32, ProcSample> = HashMap::new();
     let mut rows: Vec<(f64, Value)> = Vec::new();
@@ -245,10 +261,9 @@ fn sample_heavy_processes(state: &mut TelemetryState) -> (Vec<Value>, Vec<(Strin
                     if pid > 4 && pid != me {
                         let raw_name = sys::from_wide(&pe.szExeFile);
                         let stem = raw_name.trim_end_matches(".exe").trim_end_matches(".EXE").to_ascii_lowercase();
+                        let ignored = IGNORED_ALERT_STEMS.iter().any(|k| stem == *k || stem.starts_with(k));
                         let kind = if KNOWN_CREATIVE.iter().any(|k| stem.contains(k)) {
                             Some("creative")
-                        } else if KNOWN_DEV_AI.iter().any(|k| stem == *k || stem.starts_with(k)) {
-                            Some("dev")
                         } else if KNOWN_IO.iter().any(|k| stem.contains(k)) {
                             Some("io")
                         } else {
@@ -267,24 +282,26 @@ fn sample_heavy_processes(state: &mut TelemetryState) -> (Vec<Value>, Vec<(Strin
                                     let dt = ticks.saturating_sub(prev.cpu_ticks) as f64;
                                     let cpu_pct = (dt * 100.0 / (elapsed_ticks * logical_cpus)).min(100.0);
                                     let io_mb_s = (io_b.saturating_sub(prev.io_bytes) as f64) / (1024.0 * 1024.0) / (elapsed_ticks / 10_000_000.0);
-                                    let is_hot = cpu_pct >= 18.0 || (kind.is_some() && (cpu_pct >= 7.5 || io_mb_s >= 15.0));
-                                    let watch = kind.is_some() || cpu_pct >= 26.0 || io_mb_s >= 35.0;
+                                    let eligible_alert = kind.is_some() && !ignored && !in_game && pid != fg_pid;
+                                    let is_hot = eligible_alert && (cpu_pct >= 15.0 || io_mb_s >= 22.0);
+                                    let watch = kind.is_some() || (!ignored && (cpu_pct >= 28.0 || io_mb_s >= 40.0));
                                     if watch {
                                         let label = raw_name.trim_end_matches(".exe").to_string();
                                         if is_hot {
                                             let ent = state.active_heavy.entry(pid).or_insert_with(|| ActiveHeavy {
                                                 name: label.clone(),
-                                                kind: kind.unwrap_or("heavy"),
+                                                kind: kind.unwrap_or("creative"),
                                                 started: Instant::now(),
                                                 last_hot: Instant::now(),
                                                 notified: false,
                                             });
                                             ent.last_hot = Instant::now();
-                                            if ent.started.elapsed() >= Duration::from_secs(6) {
+                                            // Only promote to heavy-done alert after sustained >= 15s offline render/archive
+                                            if ent.started.elapsed() >= Duration::from_secs(15) {
                                                 ent.notified = true;
                                             }
                                         }
-                                        if cpu_pct >= 4.0 || io_mb_s >= 4.0 {
+                                        if cpu_pct >= 5.0 || io_mb_s >= 5.0 {
                                             rows.push((
                                                 cpu_pct + io_mb_s * 0.5,
                                                 json!({
@@ -313,19 +330,28 @@ fn sample_heavy_processes(state: &mut TelemetryState) -> (Vec<Value>, Vec<(Strin
     }
     state.prev_procs = next_samples;
 
-    let mut done_pids = Vec::new();
-    for (pid, ah) in &state.active_heavy {
-        let dead = !state.prev_procs.contains_key(pid);
-        let cooled = ah.last_hot.elapsed() > Duration::from_secs(4);
-        if dead || cooled {
-            if ah.notified && settings::flag("watchdogAlerts") {
-                finished.push((ah.name.clone(), ah.started.elapsed().as_secs()));
+    if in_game {
+        state.active_heavy.clear();
+    } else {
+        let mut done_pids = Vec::new();
+        for (pid, ah) in &state.active_heavy {
+            let dead = !state.prev_procs.contains_key(pid);
+            let cooled = ah.last_hot.elapsed() > Duration::from_secs(6);
+            if dead || cooled {
+                let cooldown_ok = state
+                    .last_heavy_alert
+                    .get(&ah.name)
+                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(90));
+                if ah.notified && cooldown_ok && settings::flag("watchdogAlerts") {
+                    state.last_heavy_alert.insert(ah.name.clone(), Instant::now());
+                    finished.push((ah.name.clone(), ah.started.elapsed().as_secs()));
+                }
+                done_pids.push(*pid);
             }
-            done_pids.push(*pid);
         }
-    }
-    for pid in done_pids {
-        state.active_heavy.remove(&pid);
+        for pid in done_pids {
+            state.active_heavy.remove(&pid);
+        }
     }
 
     rows.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -358,25 +384,6 @@ fn strip_html_clean(s: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn extract_last_code(raw: &str) -> Option<String> {
-    let mut best: Option<&str> = None;
-    let mut rest = raw;
-    while let Some(i) = rest.find("```") {
-        let after = &rest[i + 3..];
-        let body_start = after.find('\n').map(|n| n + 1).unwrap_or(0);
-        if let Some(end) = after[body_start..].find("```") {
-            let block = after[body_start..body_start + end].trim();
-            if !block.is_empty() {
-                best = Some(block);
-            }
-            rest = &after[body_start + end + 3..];
-        } else {
-            break;
-        }
-    }
-    best.map(|b| b.to_string())
-}
-
 fn read_tail_str(path: &Path, max_bytes: u64) -> Option<String> {
     let mut f = std::fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
@@ -401,12 +408,10 @@ struct ConvAnalysis {
     pending_bg: usize,
     is_final_planner: bool,
     preview: String,
-    full_reply: String,
-    last_code: String,
     age_s: u64,
 }
 
-fn analyze_conversation(conv_dir: &Path, want_full: bool) -> Option<ConvAnalysis> {
+fn analyze_conversation(conv_dir: &Path) -> Option<ConvAnalysis> {
     let log_p = conv_dir.join(".system_generated").join("logs").join("transcript.jsonl");
     let meta = std::fs::metadata(&log_p).ok()?;
     let mt = meta.modified().ok()?;
@@ -486,7 +491,7 @@ fn analyze_conversation(conv_dir: &Path, want_full: bool) -> Option<ConvAnalysis
         && !has_tool_calls
         && pending_bg == 0;
 
-    if (want_full || is_final_planner) && last_planner_trunc {
+    if is_final_planner && last_planner_trunc {
         if let Some(target_idx) = last_planner_idx {
             let full_p = conv_dir.join(".system_generated").join("logs").join("transcript_full.jsonl");
             if let Some(ftail) = read_tail_str(&full_p, 80 * 1024) {
@@ -506,18 +511,12 @@ fn analyze_conversation(conv_dir: &Path, want_full: bool) -> Option<ConvAnalysis
 
     let clean_text = strip_html_clean(&last_planner_raw);
     let preview: String = clean_text.chars().take(110).collect();
-    let full_reply: String = clean_text.chars().take(3500).collect();
-    let last_code = if want_full {
-        extract_last_code(&last_planner_raw).unwrap_or_default()
-    } else {
-        String::new()
-    };
 
     let state_str = if pending_bg > 0 {
         "waiting_bg"
     } else if !is_final_planner || age_s <= 2 {
         "working"
-    } else if age_s < 240 {
+    } else if age_s < 35 {
         "ready"
     } else {
         "idle"
@@ -530,8 +529,6 @@ fn analyze_conversation(conv_dir: &Path, want_full: bool) -> Option<ConvAnalysis
         pending_bg,
         is_final_planner,
         preview,
-        full_reply,
-        last_code,
         age_s,
     })
 }
@@ -573,7 +570,7 @@ fn poll_antigravity(state: &mut TelemetryState) -> (String, Option<String>, Opti
         state.last_notified_step = 0;
     }
 
-    let Some(a) = analyze_conversation(&conv_dir, false) else {
+    let Some(a) = analyze_conversation(&conv_dir) else {
         return ("idle".into(), Some(conv_id), None, false, 0, 0, 0, String::new());
     };
 
@@ -650,105 +647,6 @@ pub fn focus_antigravity() -> bool {
         }
     }
     false
-}
-
-pub fn agy_hub_data() -> Value {
-    let Some(profile) = std::env::var_os("USERPROFILE") else {
-        return json!({ "convs": [], "artifacts": [] });
-    };
-    let brain = PathBuf::from(profile).join(".gemini").join("antigravity").join("brain");
-    let Ok(rd) = std::fs::read_dir(&brain) else {
-        return json!({ "convs": [], "artifacts": [] });
-    };
-    let mut dirs: Vec<(SystemTime, PathBuf, String)> = Vec::new();
-    for ent in rd.flatten() {
-        let name = ent.file_name().to_string_lossy().to_string();
-        if name.len() < 12 {
-            continue;
-        }
-        let log_p = ent.path().join(".system_generated").join("logs").join("transcript.jsonl");
-        if let Ok(m) = std::fs::metadata(&log_p) {
-            if let Ok(mt) = m.modified() {
-                dirs.push((mt, ent.path(), name));
-            }
-        }
-    }
-    dirs.sort_by(|a, b| b.0.cmp(&a.0));
-
-    let mut convs = Vec::new();
-    let mut active_artifacts = Vec::new();
-    let mut full_reply = String::new();
-    let mut last_code = String::new();
-
-    for (idx, (_, dir, id)) in dirs.into_iter().take(4).enumerate() {
-        let is_first = idx == 0;
-        if let Some(a) = analyze_conversation(&dir, is_first) {
-            if is_first {
-                full_reply = a.full_reply.clone();
-                last_code = a.last_code.clone();
-                // Collect generated files (artifacts & scratch scripts) excluding .system_generated
-                if let Ok(entries) = std::fs::read_dir(&dir) {
-                    for f in entries.flatten() {
-                        let fnm = f.file_name().to_string_lossy().to_string();
-                        if fnm.starts_with('.') {
-                            continue;
-                        }
-                        let p = f.path();
-                        if p.is_file() && !fnm.ends_with(".resolved") && !fnm.contains(".metadata.") {
-                            active_artifacts.push(json!({ "name": fnm, "path": p.to_string_lossy() }));
-                        } else if p.is_dir() && fnm == "scratch" {
-                            if let Ok(sc) = std::fs::read_dir(&p) {
-                                for sf in sc.flatten().take(8) {
-                                    if sf.path().is_file() {
-                                        active_artifacts.push(json!({
-                                            "name": format!("scratch/{}", sf.file_name().to_string_lossy()),
-                                            "path": sf.path().to_string_lossy(),
-                                        }));
-                                    }
-                                }
-                            }
-                        }
-                        if active_artifacts.len() >= 10 {
-                            break;
-                        }
-                    }
-                }
-            }
-            convs.push(json!({
-                "id": id,
-                "shortId": id.chars().take(8).collect::<String>(),
-                "state": a.state,
-                "step": a.step,
-                "tools": a.turn_steps,
-                "pendingBg": a.pending_bg,
-                "ageSec": a.age_s,
-                "preview": a.preview,
-            }));
-        }
-    }
-    json!({
-        "convs": convs,
-        "artifacts": active_artifacts,
-        "fullReply": full_reply,
-        "lastCode": last_code,
-    })
-}
-
-pub fn agy_open_path(path: &str, reveal: bool) -> bool {
-    let Some(profile) = std::env::var_os("USERPROFILE") else { return false };
-    let base = PathBuf::from(profile).join(".gemini").join("antigravity").join("brain");
-    let Ok(base_c) = std::fs::canonicalize(&base) else { return false };
-    let Ok(target_c) = std::fs::canonicalize(path) else { return false };
-    if !target_c.starts_with(&base_c) || !target_c.is_file() {
-        return false;
-    }
-    let s = target_c.to_string_lossy().to_string();
-    if reveal {
-        sys::reveal_in_folder(&s);
-    } else {
-        sys::shell_open(&s, None);
-    }
-    true
 }
 
 // ---------------------------------------------------------------- Adaptive Chameleon Screen Edge Sampler

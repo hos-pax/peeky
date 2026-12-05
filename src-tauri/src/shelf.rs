@@ -332,19 +332,34 @@ fn watch_growth(full: PathBuf, name: String) {
     std::thread::spawn(move || {
         let shown = Path::new(&name).file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let (mut was, mut still) = (0u64, 0u32);
+        let mut last_tick = Instant::now();
+        let mut last_emit = Instant::now() - Duration::from_secs(5);
         loop {
-            std::thread::sleep(Duration::from_millis(500));
+            std::thread::sleep(Duration::from_millis(250));
+            let dt = last_tick.elapsed().as_secs_f64().max(0.05);
+            last_tick = Instant::now();
             let Ok(len) = std::fs::metadata(&full).map(|m| m.len()) else { break }; // finished (renamed) or cancelled
             if len > was {
-                if was > 0 && len > 256 * 1024 {
-                    sys::emit("downloading", json!({ "name": shown, "have": fmt_size(len), "speed": format!("{}/s", fmt_size((len - was) * 2)) }));
+                let speed_bps = ((len - was) as f64 / dt).round() as u64;
+                if len >= 4096 {
+                    sys::emit("downloading", json!({
+                        "name": shown,
+                        "have": fmt_size(len),
+                        "speed": format!("{}/s", fmt_size(speed_bps.max(1024))),
+                    }));
+                    last_emit = Instant::now();
                 }
                 was = len;
                 still = 0;
             } else {
                 still += 1;
-                if still > 60 {
-                    break; // paused or abandoned
+                // Keep bottom flow-line illuminated during slow server bursts for up to ~6s
+                if was >= 4096 && still <= 24 && last_emit.elapsed() >= Duration::from_millis(1200) {
+                    sys::emit("downloading", json!({ "name": shown, "have": fmt_size(len), "speed": "waiting" }));
+                    last_emit = Instant::now();
+                }
+                if still > 120 {
+                    break; // paused or abandoned (~30s)
                 }
             }
         }
@@ -353,11 +368,57 @@ fn watch_growth(full: PathBuf, name: String) {
         }
     });
 }
-pub fn start_downloads() {
-    std::thread::spawn(|| unsafe {
-        let Ok(p) = SHGetKnownFolderPath(&FOLDERID_Downloads, KNOWN_FOLDER_FLAG(0), None) else { return };
-        let dir = PathBuf::from(sys::pwstr_take(p));
-        let Ok(h) = CreateFileW(&HSTRING::from(dir.as_os_str()), FILE_LIST_DIRECTORY.0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, None) else { return };
+
+fn push_unique_dir(dirs: &mut Vec<(PathBuf, bool)>, p: PathBuf, strict_ext: bool) {
+    if !p.is_dir() {
+        return;
+    }
+    let key = p.to_string_lossy().to_ascii_lowercase();
+    if let Some(existing) = dirs.iter_mut().find(|(d, _)| d.to_string_lossy().to_ascii_lowercase() == key) {
+        if !strict_ext {
+            existing.1 = false;
+        }
+        return;
+    }
+    dirs.push((p, strict_ext));
+}
+
+fn read_browser_download_dirs(dirs: &mut Vec<(PathBuf, bool)>) {
+    let mut pref_paths = Vec::new();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let base = PathBuf::from(local);
+        pref_paths.push(base.join("Google").join("Chrome").join("User Data").join("Default").join("Preferences"));
+        pref_paths.push(base.join("Microsoft").join("Edge").join("User Data").join("Default").join("Preferences"));
+        pref_paths.push(base.join("BraveSoftware").join("Brave-Browser").join("User Data").join("Default").join("Preferences"));
+        pref_paths.push(base.join("Vivaldi").join("User Data").join("Default").join("Preferences"));
+    }
+    if let Some(app) = std::env::var_os("APPDATA") {
+        let base = PathBuf::from(app).join("Opera Software");
+        pref_paths.push(base.join("Opera Stable").join("Preferences"));
+        pref_paths.push(base.join("Opera GX Stable").join("Preferences"));
+    }
+    for pref in pref_paths {
+        let Ok(raw) = std::fs::read_to_string(&pref) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&raw) else { continue };
+        if let Some(dl) = v.pointer("/download/default_directory").and_then(|x| x.as_str()) {
+            push_unique_dir(dirs, PathBuf::from(dl), false);
+        }
+    }
+}
+
+fn watch_download_dir(dir: PathBuf, strict_browser_ext: bool) {
+    std::thread::spawn(move || unsafe {
+        let Ok(h) = CreateFileW(
+            &HSTRING::from(dir.as_os_str()),
+            FILE_LIST_DIRECTORY.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            None,
+        ) else {
+            return;
+        };
         let mut buf = vec![0u32; 16 * 1024];
         let mut temp_at: HashMap<PathBuf, Instant> = HashMap::new();
         let mut recent: HashMap<PathBuf, Instant> = HashMap::new();
@@ -375,22 +436,29 @@ pub fn start_downloads() {
                 let name = String::from_utf16_lossy(std::slice::from_raw_parts(info.FileName.as_ptr(), info.FileNameLength as usize / 2));
                 let full = dir.join(&name);
                 let folder = full.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-                if ext_in(&name, &TEMP_EXT) {
+                let is_temp = if strict_browser_ext {
+                    ext_in(&name, &["crdownload", "part", "partial", "download", "opdownload", "fdmdownload"])
+                } else {
+                    !name.starts_with("~$") && ext_in(&name, &TEMP_EXT)
+                };
+                if is_temp {
                     temp_at.insert(folder, Instant::now());
                     if settings::flag("downloadAlerts") {
                         watch_growth(full.clone(), name.clone());
                     }
                 } else if info.Action != FILE_ACTION_MODIFIED
+                    && !name.starts_with("~$")
+                    && !name.ends_with(".tmp")
                     && settings::flag("downloadAlerts")
-                    && temp_at.get(&folder).is_some_and(|t| t.elapsed() < Duration::from_secs(4))
+                    && temp_at.get(&folder).is_some_and(|t| t.elapsed() < Duration::from_secs(6))
                     && !recent.get(&full).is_some_and(|t| t.elapsed() < Duration::from_secs(15))
                 {
                     recent.insert(full.clone(), Instant::now());
                     std::thread::spawn(move || {
-                        std::thread::sleep(Duration::from_millis(900));
+                        std::thread::sleep(Duration::from_millis(650));
                         let Ok(meta) = std::fs::metadata(&full) else { return };
                         if !meta.is_file() || meta.len() == 0 {
-                            return; // a placeholder, not the finished file
+                            return;
                         }
                         let path = full.to_string_lossy().to_string();
                         FINISHED.lock().unwrap().get_or_insert_with(HashSet::new).insert(path.clone());
@@ -406,6 +474,23 @@ pub fn start_downloads() {
             recent.retain(|_, t| t.elapsed() < Duration::from_secs(60));
         }
     });
+}
+
+pub fn start_downloads() {
+    let mut dirs: Vec<(PathBuf, bool)> = Vec::new();
+    unsafe {
+        if let Ok(p) = SHGetKnownFolderPath(&FOLDERID_Downloads, KNOWN_FOLDER_FLAG(0), None) {
+            push_unique_dir(&mut dirs, PathBuf::from(sys::pwstr_take(p)), false);
+        }
+    }
+    read_browser_download_dirs(&mut dirs);
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        push_unique_dir(&mut dirs, PathBuf::from(&profile).join("Downloads"), false);
+        push_unique_dir(&mut dirs, PathBuf::from(&profile).join("Desktop"), true);
+    }
+    for (dir, strict) in dirs.into_iter().take(6) {
+        watch_download_dir(dir, strict);
+    }
 }
 pub fn open_download(path: &str) {
     let known = FINISHED.lock().unwrap().as_ref().is_some_and(|s| s.contains(path));

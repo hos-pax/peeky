@@ -102,6 +102,7 @@ const st = {
   telem: {}, agent: { state: 'idle' }, ambientMode: 'off', caches: null,
   smartCopy: true, hudAct: null, muteClipUntil: 0, react: true, soundFx: true,
   gameStealth: true, agentPulse: true, watchdogAlerts: true, chameleonGlass: true, persianHotkeys: true,
+  rescueUntil: 0,
   liquidGlass: true, lyricsMode: true,
   lyrics: { key: '', status: '', track: '', artist: '', synced: [], plain: '', instrumental: false, offsetMs: 0 },
   lyricsIdx: -1, lyricsUserScrollAt: 0, lyricsQueryOpen: false, outputs: [],
@@ -130,6 +131,7 @@ function pickView() {
   if (st.typing) return 'input';
   if (dragging()) return 'drop';
   if (st.notif) return 'notif';
+  if (now < st.rescueUntil) return 'rescue';
   if (now < st.volUntil) return 'vol';
   if (now < st.hudUntil) return 'hud';
   if (st.manual) return st.manual;
@@ -147,7 +149,7 @@ function updateTuck() {
   const want = !st.force && !st.pillDrag && !st.gamePeek && (st.game || (glance ? (st.full && st.hideVideo) : (st.full || (st.autoHide && st.covered))));
   // dwelling on the very top edge of the screen peeks the island back out (disabled during fullscreen games unless Ctrl+Alt+G)
   if (want && !st.game && st.tucked && st.peekSince && now - st.peekSince > 220) { st.revealUntil = now + 1400; st.peekSince = 0; }
-  const reveal = st.gamePeek || (!st.game && (st.notif || now < st.volUntil || now < st.hudUntil || dragging() || st.dragOut || st.scrubbing || st.hover || st.typing || timer.running || (st.shelfOn && st.shelf.length && !st.full) || st.stackOpen || st.manual === 'gen' || now < st.revealUntil || now < st.holdUntil || (!st.tucked && now - st.leftAt < 900)));
+  const reveal = st.gamePeek || (!st.game && (st.notif || now < st.rescueUntil || now < st.volUntil || now < st.hudUntil || dragging() || st.dragOut || st.scrubbing || st.hover || st.typing || timer.running || (st.shelfOn && st.shelf.length && !st.full) || st.stackOpen || st.manual === 'gen' || now < st.revealUntil || now < st.holdUntil || (!st.tucked && now - st.leftAt < 900)));
   const tucked = !!(want && !reveal);
   island.classList.toggle('full', st.full);
   island.classList.toggle('game', st.game && !st.gamePeek);
@@ -208,7 +210,7 @@ let renderedAt = 0;
 setInterval(() => {
   const now = Date.now();
   const live = st.hover || st.stackOpen || st.typing || st.notif || st.manual || st.dragOut || st.scrubbing || st.peekSince || st.force || st.gamePeek
-    || now < st.hudUntil + 400 || now < st.volUntil + 400 || now < st.revealUntil + 400 || now < st.holdUntil + 400
+    || now < st.hudUntil + 400 || now < st.rescueUntil + 350 || now < st.volUntil + 400 || now < st.revealUntil + 400 || now < st.holdUntil + 400
     || now - st.leftAt < 1500 || now - st.dragAt < 700 || now - st.enteredAt < 400;
   if (live || now - renderedAt >= 450) { renderedAt = now; render(); }
 }, 70);
@@ -545,7 +547,6 @@ function renderStack() {
   if (st.stackKind === 'settings') { renderSettings(); return; }
   if (st.stackKind === 'speedo') { renderSpeedo(); return; }
   if (st.stackKind === 'watchdog') { renderWatchdog(); return; }
-  if (st.stackKind === 'agy') { renderAgyHub(); return; }
   if (st.stackKind === 'lyrics') { renderLyrics(); return; }
   if (st.stackKind === 'beam') { renderBeam(); return; }
   if (st.stackKind === 'mon') { renderMon(); return; }
@@ -626,7 +627,7 @@ function setStack(open, kind) {
   window.qazi.setMon(open && kind === 'mon');
   $('#t-vault').classList.toggle('active', open && st.stackKind === 'vault');
   const lyrBtn = $('#b-lyr'); if (lyrBtn) lyrBtn.classList.toggle('active', open && st.stackKind === 'lyrics');
-  $('#t-watch').classList.toggle('active', open && (st.stackKind === 'watchdog' || st.stackKind === 'agy'));
+  $('#t-watch').classList.toggle('active', open && st.stackKind === 'watchdog');
   $('#t-gear').classList.toggle('active', open && st.stackKind === 'settings');
   $('#t-speedo').classList.toggle('active', open && st.stackKind === 'speedo');
   if (open && kind === 'speedo') loadLocations();
@@ -634,9 +635,6 @@ function setStack(open, kind) {
   if (open && kind === 'watchdog') {
     window.qazi.telemetryGet().then((d) => { if (d && d.cpu !== undefined) { st.telem = d; if (st.stackOpen && st.stackKind === 'watchdog') renderWatchdog(); } });
     if (!st.caches) window.qazi.watchdogScan().then((c) => { st.caches = c; if (st.stackOpen && st.stackKind === 'watchdog') renderWatchdog(); });
-  }
-  if (open && kind === 'agy') {
-    window.qazi.agyHubGet().then((d) => { st.agyHub = d; if (st.stackOpen && st.stackKind === 'agy') renderAgyHub(); });
   }
   island.classList.remove('hover');
   if (open) {
@@ -1331,24 +1329,24 @@ island.addEventListener('wheel', (e) => {
 function updateAgentChip() {
   const ac = $('#t-agent');
   const a = st.agent || { state: 'idle' };
-  const heavy = (st.telem.jobs || []).find((j) => j.hot);
   if (ac) {
+    if (!st.agentPulse) {
+      ac.className = 'agent-chip';
+      ac.textContent = '';
+      return;
+    }
     if (a.state === 'working') {
       ac.className = 'agent-chip on working';
       ac.innerHTML = '<i></i><span>AGY</span>';
-      ac.title = `Antigravity: در حال کار (استپ ${a.step || '?'} · ${a.turnSteps || 0} ابزار)`;
+      ac.title = `Antigravity: در حال پردازش (#${a.step || '?'})`;
     } else if (a.state === 'waiting_bg') {
       ac.className = 'agent-chip on waiting_bg';
       ac.innerHTML = '<i></i><span>BG</span>';
       ac.title = `Antigravity: ${a.pendingBg || 1} تسک پس‌زمینه فعال`;
-    } else if (heavy) {
-      ac.className = 'agent-chip on heavy';
-      ac.innerHTML = '<i></i><span>' + heavy.name.slice(0, 7) + '</span>';
-      ac.title = `${heavy.name} · CPU ${Math.round(heavy.cpu || 0)}%`;
     } else if (a.state === 'ready') {
       ac.className = 'agent-chip on ready';
       ac.innerHTML = '<i></i><span>AGY</span>';
-      ac.title = 'Antigravity آماده — کلیک برای دیدن پاسخ و آرتیفکت‌ها';
+      ac.title = 'Antigravity آماده — کلیک برای باز کردن پنجره';
     } else {
       ac.className = 'agent-chip';
       ac.textContent = '';
@@ -1358,9 +1356,16 @@ function updateAgentChip() {
 const agChip = $('#t-agent');
 if (agChip) agChip.addEventListener('click', (e) => {
   e.stopPropagation(); sfx.tick();
-  const isHeavy = agChip.classList.contains('heavy');
-  const next = isHeavy ? 'watchdog' : 'agy';
-  setStack(!(st.stackOpen && st.stackKind === next), next);
+  window.qazi.agyFocus();
+});
+
+let rescueBarAnim = null;
+if (views.rescue) views.rescue.addEventListener('click', () => {
+  if (st.rescueUntil <= Date.now()) return;
+  sfx.tick();
+  st.rescueUntil = 0;
+  window.qazi.persianRescueNow();
+  render();
 });
 
 window.qazi.onHelper((m) => {
@@ -1398,31 +1403,63 @@ window.qazi.onHelper((m) => {
       gs.textContent = `${gp} · ${vr} · CPU ${m.cpu}%`;
     }
     if (st.stackOpen && st.stackKind === 'watchdog') renderWatchdog();
-    if (st.stackOpen && st.stackKind === 'agy') {
-      window.qazi.agyHubGet().then((d) => { st.agyHub = d; if (st.stackOpen && st.stackKind === 'agy') renderAgyHub(); });
-    }
   }
   else if (m.t === 'agent-done') {
+    if (!st.agentPulse || st.game) return;
     st.revealUntil = Math.max(st.revealUntil, Date.now() + 3200);
     pillGleam(true); spawnEdgeSweep(1.0, false); spawnImpactBloom(0.95, false);
-    if (!st.game) {
-      showHud('activity', 'پاسخ Antigravity تکمیل شد', m.preview || 'کلیک برای باز کردن پنجره Antigravity', 4200, 'green pop');
-      st.hudAct = () => window.qazi.agyFocus();
-      views.hud.classList.add('act');
-    }
+    showHud('activity', 'پاسخ Antigravity تکمیل شد', m.preview || 'کلیک برای باز کردن پنجره Antigravity', 4200, 'green pop');
+    st.hudAct = () => window.qazi.agyFocus();
+    views.hud.classList.add('act');
     emote('happy', 1100);
   }
   else if (m.t === 'heavy-done') {
+    if (!st.watchdogAlerts || st.game) return;
     st.revealUntil = Math.max(st.revealUntil, Date.now() + 2600);
     pillGleam(true); spawnEdgeSweep(0.95, false); spawnImpactBloom(0.9, false);
-    if (!st.game) showHud('activity', 'پایان پردازش سنگین', `${m.name} (${m.secs}s)`, 3400, 'green pop');
+    showHud('activity', 'پایان پردازش سنگین', `${m.name} (${m.secs}s)`, 3400, 'green pop');
+  }
+  else if (m.t === 'mistype-hint') {
+    if (!st.persianHotkeys || st.game || st.hideVideo && st.full) return;
+    const ttl = Math.max(1500, Number(m.ttlMs) || 5200);
+    const firstOpen = Date.now() >= st.rescueUntil;
+    st.rescueUntil = Date.now() + ttl;
+    st.revealUntil = Math.max(st.revealUntil, st.rescueUntil + 400);
+    const rf = $('#rs-from'), rt = $('#rs-to'), rk = $('#rs-key'), rb = $('#rs-bar');
+    if (rf) rf.textContent = m.raw || '';
+    if (rt) rt.textContent = m.fixed || '';
+    if (rk) rk.textContent = 'F8';
+    if (rb) {
+      if (rescueBarAnim) rescueBarAnim.cancel();
+      rescueBarAnim = rb.animate(
+        [{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }],
+        { duration: ttl, easing: 'linear', fill: 'forwards' }
+      );
+    }
+    if (firstOpen) {
+      pillGleam(true); spawnEdgeSweep(0.95, false);
+      if (typeof sfx.tick === 'function') sfx.tick();
+      emote('curious', 1600);
+    }
+    render();
+  }
+  else if (m.t === 'mistype-clear') {
+    if (st.rescueUntil > 0) {
+      st.rescueUntil = 0;
+      if (rescueBarAnim) { rescueBarAnim.cancel(); rescueBarAnim = null; }
+      render();
+    }
   }
   else if (m.t === 'persian-res') {
+    st.rescueUntil = 0;
+    if (rescueBarAnim) { rescueBarAnim.cancel(); rescueBarAnim = null; }
     if (m.ok) {
-      pillGleam(false); spawnEdgeSweep(0.75, false);
-      showHud('wand', m.mode === 'zwnj' ? 'نیم‌فاصله و حروف مرتب شد' : 'تایپ اصلاح شد', m.preview || '', 2600, 'green pop');
+      pillGleam(true); spawnEdgeSweep(0.95, false); spawnImpactBloom(0.85, false);
+      const langLbl = m.lang === 'fa' ? 'کیبورد فارسی شد' : m.lang === 'en' ? 'کیبورد انگلیسی شد' : '';
+      showHud('wand', m.preview || 'تایپ تصحیح شد', langLbl, 2400, 'green pop');
+      emote('happy', 900);
     } else {
-      showHud('wand', 'اصلاح متن', m.why || 'متنی انتخاب نشده', 2000, 'amber');
+      showHud('wand', 'اصلاح متن', m.why || 'متنی یافت نشد', 2000, 'amber');
     }
   }
   else if (m.t === 'webhook' && m.data) {
@@ -3067,24 +3104,11 @@ function setAmbientSound(mode) {
   if (st.stackOpen && st.stackKind === 'watchdog') renderWatchdog();
 }
 
-function renderWatchTabs(activeKind) {
-  const tabs = document.createElement('div'); tabs.className = 'row wd-tabs';
-  const b1 = document.createElement('button'); b1.textContent = '⚡ System Watchdog';
-  if (activeKind === 'watchdog') b1.className = 'on';
-  b1.addEventListener('click', () => { sfx.tick(); setStack(true, 'watchdog'); });
-  const b2 = document.createElement('button'); b2.textContent = '🤖 Antigravity Hub';
-  if (activeKind === 'agy') b2.className = 'on';
-  b2.addEventListener('click', () => { sfx.tick(); setStack(true, 'agy'); });
-  tabs.append(b1, b2);
-  stackList.appendChild(tabs);
-}
-
 function renderWatchdog() {
   if (!st.stackOpen || st.stackKind !== 'watchdog') return;
   $('#stack-clear').classList.add('hidden');
   const prevScroll = stackList.scrollTop;
   stackList.textContent = '';
-  renderWatchTabs('watchdog');
   const m = st.telem || {};
 
   // 1) Live CPU / RAM / GPU vitals bar
@@ -3101,7 +3125,7 @@ function renderWatchdog() {
   const ag = document.createElement('div'); ag.className = 'row wd-head';
   const a = m.agent || st.agent || { state: 'idle' };
   const al = document.createElement('span'); al.className = 'lbl';
-  al.textContent = a.state === 'working' ? `Antigravity: در حال پردازش (#${a.step || '?'})` : a.state === 'ready' ? `Antigravity: آماده (#${a.step || '✓'})` : 'Antigravity: آماده / بی‌کار';
+  al.textContent = a.state === 'working' ? `Antigravity: در حال پردازش (#${a.step || '?'})` : a.state === 'ready' ? `Antigravity: آماده (#${a.step || '✓'})` : 'Antigravity: بی‌کار';
   const ambSeg = document.createElement('div'); ambSeg.className = 'seg';
   for (const [val, txt] of [['off', 'Silence'], ['brown', 'Brown'], ['rain', 'Rain']]) {
     const bt = document.createElement('button'); bt.textContent = txt;
@@ -3111,28 +3135,7 @@ function renderWatchdog() {
   }
   ag.append(al, ambSeg); stackList.appendChild(ag);
 
-  // 3) Persian 1-click Tools (En<->Fa Rescue & ZWNJ Polisher on latest copied text, plus hotkey reminder)
-  const faRow = document.createElement('div'); faRow.className = 'row wd-head';
-  const fl = document.createElement('span'); fl.className = 'lbl'; fl.textContent = 'ابزار فوری متن (Ctrl+Alt+F · Ctrl+Alt+Z)';
-  const b1 = document.createElement('button'); b1.className = 'go'; b1.textContent = 'En↔Fa';
-  b1.title = 'تبدیل تایپ اشتباه آخرین متن کلیپ‌بورد';
-  b1.addEventListener('click', async () => {
-    const txt = (st.clips[0] && st.clips[0].preview) || '';
-    if (!txt) { flash('کلیپ‌بورد متنی ندارد'); return; }
-    const res = await window.qazi.persianFix('layout', txt);
-    window.qazi.copy(res.text || txt); flash('کپی شد: ' + (res.text || '').slice(0, 28));
-  });
-  const b2 = document.createElement('button'); b2.className = 'go'; b2.textContent = 'نیم‌فاصله';
-  b2.title = 'اصلاح نیم‌فاصله و حروف عربی آخرین متن کلیپ‌بورد';
-  b2.addEventListener('click', async () => {
-    const txt = (st.clips[0] && st.clips[0].preview) || '';
-    if (!txt) { flash('کلیپ‌بورد متنی ندارد'); return; }
-    const res = await window.qazi.persianFix('zwnj', txt);
-    window.qazi.copy(res.text || txt); flash('متن اصلاح و کپی شد');
-  });
-  faRow.append(fl, b1, b2); stackList.appendChild(faRow);
-
-  // 4) Heavy / Render / Build Processes (with 1-click Kill)
+  // 3) Background Render / Encode / Archive Processes (1-click Kill inside panel only)
   const jobs = Array.isArray(m.jobs) ? m.jobs : [];
   if (jobs.length) {
     jobs.slice(0, 4).forEach((j) => {
@@ -3147,11 +3150,11 @@ function renderWatchdog() {
     });
   } else {
     const nj = document.createElement('div'); nj.className = 'row wd';
-    nj.innerHTML = '<span class="lbl dim">پردازش سنگین رندر یا بیلد فعال نیست</span>';
+    nj.innerHTML = '<span class="lbl dim">پردازش سنگین رندر یا اکسترکت فعال نیست</span>';
     stackList.appendChild(nj);
   }
 
-  // 5) Cache & Temp Watch + 1-click Purge Temp
+  // 4) Cache & Temp Watch + 1-click Purge Temp
   const caches = Array.isArray(st.caches) ? st.caches : [];
   const cr = document.createElement('div'); cr.className = 'row wd-head';
   const cl = document.createElement('span'); cl.className = 'lbl';
@@ -3166,73 +3169,6 @@ function renderWatchdog() {
     renderWatchdog();
   });
   cr.append(cl, cb1, cb2); stackList.appendChild(cr);
-  stackList.scrollTop = prevScroll;
-}
-
-function renderAgyHub() {
-  if (!st.stackOpen || st.stackKind !== 'agy') return;
-  $('#stack-clear').classList.add('hidden');
-  const prevScroll = stackList.scrollTop;
-  stackList.textContent = '';
-  renderWatchTabs('agy');
-
-  const a = st.agent || { state: 'idle' };
-  const hub = st.agyHub || { convs: [], artifacts: [], fullReply: '', lastCode: '' };
-  const stTxt = a.state === 'working'
-    ? `در حال کار · استپ #${a.step || '?'} (${a.turnSteps || 0} ابزار · ${a.elapsed || 0}s)`
-    : a.state === 'waiting_bg'
-      ? `در انتظار ${a.pendingBg || 1} تسک پس‌زمینه… (${a.elapsed || 0}s)`
-      : a.state === 'ready'
-        ? `پاسخ کامل آماده است (#${a.step || '✓'})`
-        : 'Antigravity آماده مکالمه';
-
-  const head = document.createElement('div'); head.className = 'row wd-head';
-  const hl = document.createElement('span'); hl.className = 'lbl'; hl.textContent = stTxt;
-  const fbtn = document.createElement('button'); fbtn.className = 'go'; fbtn.textContent = 'فوکوس پنجره';
-  fbtn.addEventListener('click', () => { sfx.tick(); window.qazi.agyFocus(); });
-  head.append(hl, fbtn); stackList.appendChild(head);
-
-  if (hub.fullReply || a.preview) {
-    const pv = document.createElement('div'); pv.className = 'row ag-preview'; pv.dir = 'auto';
-    pv.textContent = (hub.fullReply || a.preview || '').slice(0, 240);
-    stackList.appendChild(pv);
-
-    const acts = document.createElement('div'); acts.className = 'row wd-tabs';
-    const cAll = document.createElement('button'); cAll.textContent = '📋 کپی آخرین پاسخ';
-    cAll.addEventListener('click', () => { window.qazi.copy(hub.fullReply || a.preview || ''); flash('پاسخ کپی شد'); });
-    acts.appendChild(cAll);
-    if (hub.lastCode) {
-      const cCode = document.createElement('button'); cCode.textContent = '💻 کپی آخرین کد';
-      cCode.addEventListener('click', () => { window.qazi.copy(hub.lastCode); flash('بلوک کد کپی شد'); });
-      acts.appendChild(cCode);
-    }
-    stackList.appendChild(acts);
-  }
-
-  const arts = Array.isArray(hub.artifacts) ? hub.artifacts : [];
-  if (arts.length) {
-    arts.slice(0, 4).forEach((ar) => {
-      const row = document.createElement('div'); row.className = 'row wd';
-      const al = document.createElement('span'); al.className = 'lbl'; al.textContent = '📄 ' + ar.name;
-      const bOpen = document.createElement('button'); bOpen.className = 'go'; bOpen.textContent = 'بازکردن';
-      bOpen.addEventListener('click', () => window.qazi.agyOpen(ar.path, false));
-      const bDir = document.createElement('button'); bDir.className = 'go'; bDir.textContent = 'پوشه';
-      bDir.addEventListener('click', () => window.qazi.agyOpen(ar.path, true));
-      row.append(al, bOpen, bDir); stackList.appendChild(row);
-    });
-  }
-
-  const convs = Array.isArray(hub.convs) ? hub.convs : [];
-  convs.slice(0, 4).forEach((c) => {
-    const cr = document.createElement('div'); cr.className = 'row wd';
-    const icon = c.state === 'working' ? '🔵' : c.state === 'waiting_bg' ? '🟡' : '🟢';
-    const cl = document.createElement('span'); cl.className = 'lbl'; cl.dir = 'auto';
-    cl.textContent = `${icon} ${c.shortId} · #${c.step} · ${(c.preview || '').slice(0, 44)}`;
-    const cp = document.createElement('button'); cp.className = 'go'; cp.textContent = 'ID';
-    cp.addEventListener('click', () => { window.qazi.copy(c.id); flash('شناسه چت کپی شد'); });
-    cr.append(cl, cp); stackList.appendChild(cr);
-  });
-
   stackList.scrollTop = prevScroll;
 }
 
@@ -3828,9 +3764,10 @@ window.qazi.onMon(paintMon);
 
 let flowT = 0;
 window.qazi.onDownloading((d) => {
+  island.classList.add('flow'); clearTimeout(flowT); flowT = setTimeout(() => island.classList.remove('flow'), 2500);
   if (st.typing || st.notif) return;
-  showHud('download', d.have + ' · ' + d.speed, d.name, 1600, 'faded');
-  island.classList.add('flow'); clearTimeout(flowT); flowT = setTimeout(() => island.classList.remove('flow'), 1700);
+  st.revealUntil = Math.max(st.revealUntil, Date.now() + 2000);
+  showHud('download', d.have + ' · ' + d.speed, d.name, 1900, 'blue pop');
 });
 
 // ------------------------------------------------------------ Speedo VPN, driven from the pill
@@ -3919,12 +3856,12 @@ const SETTINGS = {
   netAlerts: ['toggle', 'Internet and VPN changes'],
   sensorDot: ['toggle', 'Microphone or camera in use'],
   copyPreview: ['toggle', 'Show what was copied'],
-  agentPulse: ['toggle', 'Antigravity Agent pulse', 'Live pulse & completion chime'],
-  watchdogAlerts: ['toggle', 'Render & cache watchdog', 'GPU/VRAM heat & heavy cache alerts'],
+  agentPulse: ['toggle', 'Antigravity Agent pulse', 'Live status chip & completion alert (no list hub)'],
+  watchdogAlerts: ['toggle', 'Render & archive watchdog', 'Alerts when long background renders finish (ignores games & IDEs)'],
   shelf: ['toggle', 'File shelf', 'Drop files on the pill to hold them'],
   clipHistory: ['toggle', 'Clipboard history'],
   smartCopy: ['toggle', 'Smart copy', 'Links, sums and dates become one click'],
-  persianHotkeys: ['toggle', 'Persian keyboard rescue', 'Ctrl+Alt+F En↔Fa · Ctrl+Alt+Z ZWNJ'],
+  persianHotkeys: ['toggle', 'Smart En↔Fa mistype detector', 'Auto-detects wrong keyboard layout & rescues with F8'],
   beamDir: ['button', 'Files from your phone go to', '', ''],
   audioOut: ['button', 'Audio output device', 'Cycle Headphones ⇄ Speakers', 'Switch'],
 };
@@ -4056,8 +3993,8 @@ const TOUR = [
   ['clipboard', 'Clipboard history', 'Everything you copied, with images and pins', 'clips'],
   ['key', 'Passwords', 'Makes one, asks what it is for, keeps it encrypted', 'vault'],
   ['timer', 'Timer', 'Stays in sight while it runs', 'timer'],
-  ['activity', 'Watchdog & Antigravity', 'CPU/GPU thermals, heavy renders, temp purge & agent pulse', 'watchdog'],
-  ['wand', 'Persian rescue & ZWNJ', 'Fix mistyped En↔Fa layout or clean half-spaces in place', 'watchdog', 'Ctrl Alt F / Z'],
+  ['activity', 'System & Render Watchdog', 'CPU/GPU vitals, focus sounds, Temp cleanup & render alerts', 'watchdog'],
+  ['wand', 'Smart En↔Fa Auto-Rescue', 'Detects wrong keyboard layout while typing — tap F8 to convert', 'settings', 'F8'],
   ['gear', 'Themes & Armored Batman', 'Liquid Glass, Armored Batman cowl/eyes, Aurora, Neon & Venom', 'settings'],
 ];
 function renderTour() {
@@ -4109,7 +4046,7 @@ const blink = () => emote('blink', 120);
 (function faceLoop() {
   if (cur === 'idle' && !st.tucked && st.face === 'eyes' && !face.className && !st.pillDrag && !mergePullActive) {
     const r = Math.random(), night = new Date().getHours() < 6;
-    const cpuHot = (st.telem.gpuTemp || 0) >= 82 || (st.telem.cpu || 0) >= 88;
+    const cpuHot = !st.game && ((st.telem.gpuTemp || 0) >= 82 || (st.telem.cpu || 0) >= 88);
     if (!st.net.online) { emote('confused', 2200); }
     else if (cpuHot) { emote('hot', 2100); }
     else if (st.agent && st.agent.state === 'working' && r < 0.72) { emote('agent', 1900); }
@@ -4321,8 +4258,9 @@ window.qazi.onClip((c) => {
   else if (c.kind === 'files') showHud('file', 'Copied', 'files', 1400);
   else showHud('copy', 'Copied', '', 1200);
 });
-// a browser download finished: one line, click to open it
+// a browser download finished: flash flow-line & one-line notif, click to open it
 window.qazi.onDownload((d) => {
+  island.classList.add('flow'); clearTimeout(flowT); flowT = setTimeout(() => island.classList.remove('flow'), 2000);
   showNotif({ app: 'Download finished', title: d.name, body: d.size + (d.risky ? ' · click to show in folder' : ' · click to open'), icon: d.icon, action: 'download', path: d.path });
 });
 // ------------------------------------------------------------ multi-monitor switch, slingshot drag, & magnetic fusion
