@@ -131,7 +131,7 @@ function refreshPillBox() {
   }
 }
 window.addEventListener('resize', refreshPillBox);
-island.addEventListener('transitionend', (e) => { if (e.propertyName === 'width' || e.propertyName === 'transform') refreshPillBox(); });
+island.addEventListener('transitionend', (e) => { if (e.propertyName === 'width' || e.propertyName === 'height' || e.propertyName === 'transform') refreshPillBox(); });
 
 let rafLoopPending = false, idleSettled = false, tuckSettled = false;
 function wakeVisuals() {
@@ -188,6 +188,7 @@ function updateTuck() {
   const lyrBtn = $('#b-lyr');
   if (lyrBtn) lyrBtn.classList.toggle('active', !!(st.stackOpen && st.stackKind === 'lyrics'));
 }
+let lastMediaW = 0, lyrGlideT = 0;
 function render() {
   // nothing closes while a file is on its way out, while typing, or right after it was opened from the tray / a shortcut
   const now = Date.now(), away = !st.hover && !st.dragOut && !st.typing && now > st.holdUntil;
@@ -201,9 +202,13 @@ function render() {
   island.classList.toggle('dropping', dragging());
   if (dragging() && cur === 'idle') emote('gulp', 450);
   if (st.tucked) {
+    document.body.classList.remove('tools-dock-on');
+    island.classList.remove('lyric-mode', 'lyr-glide');
+    lastMediaW = 0;
     if (island.dataset.w !== 'tuck') { island.dataset.w = 'tuck'; island.style.width = '56px'; window.qazi.setPillWidth(0); }
     return;
   }
+  const prevCur = cur;
   const v = pickView();
   if (v !== cur) {
     const was = cur;
@@ -221,8 +226,37 @@ function render() {
     if (typeof glPoke === 'function') glPoke(540);
   }
   document.body.classList.toggle('bat-idle', st.skin === 'batman' && cur === 'idle' && !st.tucked);
-  const w = clamp(Math.ceil(views[cur].offsetWidth), 70, 680);
-  if (island.dataset.w !== String(w) || st.tucked === false && island.dataset.w === 'tuck') {
+  const isToolsDock = cur === 'tools' && !st.tucked;
+  document.body.classList.toggle('tools-dock-on', isToolsDock);
+  const isLyrMode = cur === 'media' && !st.tucked && !!$('.meta')?.classList.contains('has-lyric');
+  island.classList.toggle('lyric-mode', isLyrMode);
+
+  let w;
+  if (isLyrMode && prevCur === 'media') {
+    const rawW = clamp(Math.ceil(views.media.offsetWidth) + 12, 180, 660);
+    if (lastMediaW > 0 && Math.abs(rawW - lastMediaW) < 14) {
+      w = lastMediaW;
+    } else {
+      w = rawW;
+      if (lastMediaW > 0 && Math.abs(rawW - lastMediaW) >= 22) {
+        island.classList.add('lyr-glide');
+        clearTimeout(lyrGlideT);
+        lyrGlideT = setTimeout(() => island.classList.remove('lyr-glide'), 460);
+      }
+    }
+    lastMediaW = w;
+  } else {
+    w = clamp(Math.ceil(views[cur].offsetWidth), 70, 680);
+    if (cur !== 'media') lastMediaW = 0;
+  }
+
+  const isCompact = document.body.classList.contains('size-compact');
+  const isWide = document.body.classList.contains('size-wide');
+  const targetH = isToolsDock ? (isCompact ? 60 : isWide ? 70 : 66) : (isCompact ? 32 : isWide ? 40 : 36);
+  const targetTop = st.skin === 'batman' ? 15 : 8;
+  pillBox.top = targetTop; pillBox.height = targetH; pillBox.bottom = targetTop + targetH; pillBox.cy = targetTop + targetH * 0.5;
+
+  if (island.dataset.w !== String(w) || (st.tucked === false && island.dataset.w === 'tuck')) {
     island.dataset.w = w;
     island.style.width = w + 'px';
     glow.style.width = w + 50 + 'px'; glow.style.marginLeft = -(w + 50) / 2 + 'px';
@@ -258,12 +292,25 @@ window.qazi.onCursor(({ x, y }) => {
       window.qazi.pillDragStart();
     }
   }
+  const cowlEl = $('#i-cowl');
   if (!st.pillDrag && !mergePullActive && !st.tucked) {
     const dxG = x - pillBox.cx, dyG = y - pillBox.cy, dG = Math.hypot(dxG, dyG);
     const k = dG < 420 && dG > 1 ? Math.min(1, dG / 120) : 0;
     const edgeBias = (st.dualMonitors && Math.abs(dxG) > 320) ? Math.sign(dxG) * 1.8 : 0;
     face.style.setProperty('--lx', (k ? dxG / dG * 2.4 * k : edgeBias).toFixed(2) + 'px');
     face.style.setProperty('--ly', (k ? dyG / dG * 1.6 * k : 0).toFixed(2) + 'px');
+    if (cowlEl) {
+      if (st.skin === 'batman' && cur === 'idle' && k > 0) {
+        cowlEl.style.setProperty('--bat-ry', ((dxG / dG) * 6.5 * k).toFixed(2) + 'deg');
+        cowlEl.style.setProperty('--bat-rx', ((-dyG / dG) * 5.0 * k).toFixed(2) + 'deg');
+      } else {
+        cowlEl.style.setProperty('--bat-ry', '0deg');
+        cowlEl.style.setProperty('--bat-rx', '0deg');
+      }
+    }
+  } else if (cowlEl) {
+    cowlEl.style.setProperty('--bat-ry', '0deg');
+    cowlEl.style.setProperty('--bat-rx', '0deg');
   }
   if (!st.tucked) {
     const r = pillBox;
@@ -1855,26 +1902,27 @@ const PAINT = {
     }
     drawStars(g, t, dt, x0, x1, W, A * 0.55, 3);
   },
-  // Wallpaper-matched wide Gotham HUD: midnight-cobalt carbon armor + cover-reactive Bat-crest + parallax rain + top light sweep
+  // Bold Gotham Batcomputer Tactical HUD (Open State): sculpted glowing Bat-Emblem + corner reticle + rain + sonar beam
   batman(g, t, dt, x0, x1, W, A) {
     const gr = g.createLinearGradient(x0, 0, x0 + W, SKY_H);
-    gr.addColorStop(0, '#020408');
-    gr.addColorStop(0.24, '#080e1a');
-    gr.addColorStop(0.5, '#111d32');
-    gr.addColorStop(0.76, '#070c16');
-    gr.addColorStop(1, '#020408');
+    gr.addColorStop(0, '#020409');
+    gr.addColorStop(0.24, '#0c172b');
+    gr.addColorStop(0.5, '#152544');
+    gr.addColorStop(0.76, '#081020');
+    gr.addColorStop(1, '#020409');
     g.globalAlpha = A;
     g.fillStyle = gr;
     g.fillRect(x0, 0, W, SKY_H);
 
-    g.fillStyle = 'rgba(147, 197, 253, 0.05)';
+    // Subtle carbon-mesh armor texture
+    g.fillStyle = 'rgba(147, 197, 253, 0.08)';
     for (let y = 3; y < SKY_H; y += 5) {
-      for (let x = x0 + ((y % 10 === 3) ? 3 : 6); x < x0 + W; x += 7) g.fillRect(x, y, 1.3, 1.3);
+      for (let x = x0 + ((y % 10 === 3) ? 3 : 6); x < x0 + W; x += 7) g.fillRect(x, y, 1.4, 1.4);
     }
 
-    // Embossed Bat-Emblem silhouette pulsing subtly with audio bass in center background
+    // Bold sculpted Bat-Emblem in background center pulsing with bass & audio energy
     if (W > 130) {
-      const cx = x0 + W * 0.5, cy = SKY_H * 0.52, s = Math.min(1.12, W / 245) * (1 + bass * 0.07);
+      const cx = x0 + W * 0.5, cy = SKY_H * 0.52, s = Math.min(1.42, W / 205) * (1 + bass * 0.08);
       g.save();
       g.translate(cx, cy);
       g.scale(s, s);
@@ -1891,19 +1939,34 @@ const PAINT = {
       g.bezierCurveTo(-18, -11, -10, -6, -5, -6);
       g.lineTo(-3, -12);
       g.closePath();
-      const logoAlpha = 0.09 + bass * 0.16 + energy * 0.08;
-      g.fillStyle = `rgba(219, 234, 254, ${clamp(logoAlpha, 0.08, 0.30).toFixed(3)})`;
+      const logoAlpha = 0.22 + bass * 0.14 + energy * 0.08;
+      g.fillStyle = `rgba(191, 219, 254, ${clamp(logoAlpha, 0.22, 0.40).toFixed(3)})`;
+      g.shadowColor = 'rgba(56, 189, 248, 0.55)';
+      g.shadowBlur = 9;
       g.fill();
-      g.strokeStyle = `rgba(147, 197, 253, ${(0.08 + bass * 0.22).toFixed(3)})`;
-      g.lineWidth = 0.7;
+      g.shadowBlur = 0;
+      g.strokeStyle = `rgba(125, 211, 252, ${clamp(0.34 + bass * 0.28, 0.34, 0.65).toFixed(3)})`;
+      g.lineWidth = 0.9;
       g.stroke();
       g.restore();
     }
 
-    // Dual-layer diagonal animated Gotham rain streaks across wide bar
-    const rainSpd = 0.058 + (energy * 0.052);
-    const colsCount = Math.max(12, Math.floor(W / 15));
-    g.strokeStyle = 'rgba(203, 213, 225, 0.16)';
+    // Tactical Batcomputer corner reticle brackets on open bar margins
+    if (W > 160) {
+      g.strokeStyle = `rgba(125, 211, 252, ${(0.28 + bass * 0.22).toFixed(3)})`;
+      g.lineWidth = 1.1;
+      g.beginPath();
+      g.moveTo(x0 + 10, 11); g.lineTo(x0 + 10, 5); g.lineTo(x0 + 18, 5);
+      g.moveTo(x0 + W - 18, 5); g.lineTo(x0 + W - 10, 5); g.lineTo(x0 + W - 10, 11);
+      g.moveTo(x0 + 10, SKY_H - 11); g.lineTo(x0 + 10, SKY_H - 5); g.lineTo(x0 + 18, SKY_H - 5);
+      g.moveTo(x0 + W - 18, SKY_H - 5); g.lineTo(x0 + W - 10, SKY_H - 5); g.lineTo(x0 + W - 10, SKY_H - 11);
+      g.stroke();
+    }
+
+    // Dual-layer diagonal animated Gotham rain streaks across open bar
+    const rainSpd = 0.062 + (energy * 0.055);
+    const colsCount = Math.max(14, Math.floor(W / 14));
+    g.strokeStyle = 'rgba(203, 213, 225, 0.19)';
     g.lineWidth = 0.95;
     g.beginPath();
     for (let i = 0; i < colsCount; i++) {
@@ -1915,11 +1978,12 @@ const PAINT = {
     }
     g.stroke();
 
-    const sweepX = x0 + ((Math.sin(t * 0.0007) * 0.5 + 0.5) * W);
-    const sheen = g.createRadialGradient(sweepX, 8, 2, sweepX, 16, Math.max(52, W * 0.28));
-    const glowAmt = 0.08 + bass * 0.20 + energy * 0.12;
-    sheen.addColorStop(0, `rgba(219, 234, 254, ${clamp(glowAmt, 0.08, 0.34).toFixed(3)})`);
-    sheen.addColorStop(0.5, `rgba(96, 165, 250, ${(glowAmt * 0.38).toFixed(3)})`);
+    // Moving tactical radar sweep highlight
+    const sweepX = x0 + ((Math.sin(t * 0.00075) * 0.5 + 0.5) * W);
+    const sheen = g.createRadialGradient(sweepX, 8, 2, sweepX, 16, Math.max(58, W * 0.30));
+    const glowAmt = 0.12 + bass * 0.22 + energy * 0.14;
+    sheen.addColorStop(0, `rgba(224, 242, 254, ${clamp(glowAmt, 0.12, 0.40).toFixed(3)})`);
+    sheen.addColorStop(0.5, `rgba(56, 189, 248, ${(glowAmt * 0.42).toFixed(3)})`);
     sheen.addColorStop(1, 'rgba(6, 9, 14, 0)');
     g.fillStyle = sheen;
     g.fillRect(x0, 0, W, SKY_H);

@@ -7,11 +7,64 @@
   --v11-bass: 0;
 }
 
-[data-view="tools"] { gap: 4px; padding: 0 7px 0 9px; }
 body.size-compact #island { height: 32px; border-radius: 16px; font-size: 12px; }
 body.size-compact #island .ib { width: 24px; height: 24px; }
 body.size-wide #island { height: 40px; border-radius: 20px; font-size: 13.5px; }
 body.size-wide #island .ib { width: 30px; height: 30px; }
+
+/* Adaptive 2-Row Tools Dock (all 16+ options fit cleanly inside pill width with zero clipping) */
+body.tools-dock-on #island { height: 66px; border-radius: 21px; }
+body.tools-dock-on.size-compact #island { height: 60px; border-radius: 19px; }
+body.tools-dock-on.size-wide #island { height: 70px; border-radius: 22px; }
+body.tools-dock-on #stack { top: 82px; }
+body.skin-batman.tools-dock-on #stack { top: 88px; }
+body.tools-dock-on #side { top: 22px; }
+
+[data-view="tools"] {
+  height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  gap: 3px;
+  padding: 5px 11px;
+}
+.tools-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.tools-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.tools-status #t-agent,
+.tools-status #t-net {
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tools-quick {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.tools-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+[data-view="tools"] .ib { width: 24px; height: 24px; margin-left: 0; flex: none; }
+[data-view="tools"] .tools-quick .ib { width: 22px; height: 22px; }
+body.size-compact [data-view="tools"] .ib { width: 22px; height: 22px; }
 body.size-wide [data-view="tools"] .ib { width: 26px; height: 26px; }
 
 body.clarity-oled #island {
@@ -340,4 +393,16 @@ body.skin-gotham-carbon #island {
   border-radius: 13px;
   background: rgba(255, 255, 255, 0.06);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+/* Gotham Armor Cohesive Stack Cards in Batman Skin */
+body.skin-batman .v11-card,
+body.skin-batman #stack .row {
+  background:
+    radial-gradient(rgba(148, 163, 184, .08) 1px, transparent 1px) 0 0 / 5px 5px,
+    linear-gradient(178deg, rgba(13, 21, 38, .94) 0%, rgba(5, 8, 16, .97) 100%);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, .82),
+    inset 0 1.2px 0 rgba(186, 230, 253, .36),
+    inset 0 0 0 1px rgba(125, 211, 252, .26);
 }

@@ -23,35 +23,42 @@
     <span id="i-cowl"><img id="bat-cowl" src="assets/batman-cowl.png" alt="" aria-hidden="true"><span id="i-face"><i></i><i></i></span></span><span id="i-time">--:--</span><span id="i-shelf"></span><span id="i-mic-muted" class="idle-badge hidden" title="Mic muted (Ctrl+Alt+M)"></span><span id="i-caff" class="idle-badge hidden" title="Caffeine active"></span>
   </div>
 
-  <!-- hover on idle: a one-line tray -->
+  <!-- hover on idle: adaptive two-row dock so every pinned tool & chip fits cleanly -->
   <div class="view" data-view="tools">
-    <span id="t-time" class="strong">--:--</span>
-    <span id="t-date" class="dim" dir="auto" title="Click to switch calendar"></span>
-    <span id="t-bat" class="bat-chip dim"></span>
-    <span id="t-net" class="tag"></span>
-    <span id="t-agent" class="agent-chip" title="Antigravity Agent Pulse — Click to focus"></span>
-    <span class="sep"></span>
-    <button class="ib hidden" id="t-track" data-icon="note" title="Back to now playing" aria-label="Back to now playing"></button>
-    <button class="ib" id="t-play" data-icon="play" title="Play / Pause" aria-label="Play / Pause"></button>
-    <button class="ib" id="t-cmd" data-tool="cmd" data-icon="search" title="Command Bar (Alt+Space)" aria-label="Command Bar"></button>
-    <button class="ib" id="t-deck" data-tool="deck" data-icon="bolt" title="Quick Control Deck" aria-label="Quick Control Deck"></button>
-    <button class="ib" id="t-mixer" data-tool="mixer" data-icon="speaker" title="Per-App Audio Mixer" aria-label="Audio Mixer"></button>
-    <button class="ib" id="t-eyedrop" data-tool="eyedrop" data-icon="drop" title="Screen Eyedropper" aria-label="Screen Eyedropper"></button>
-    <button class="ib" id="t-mirror" data-tool="mirror" data-icon="cam" title="Webcam Mirror Peek" aria-label="Mirror Peek"></button>
-    <button class="ib" data-tool="screenshot" data-act="screenshot" data-icon="shot" title="Screenshot" aria-label="Screenshot"></button>
-    <button class="ib" data-tool="ocr" data-act="ocr" data-icon="scan" title="Grab text from the screen: drag a box around it (Ctrl+Alt+T)" aria-label="Grab text from screen"></button>
-    <button class="ib" data-tool="clips" data-act="clips" id="t-clips" data-icon="clipboard" title="Clipboard history" aria-label="Clipboard history"></button>
-    <button class="ib" data-tool="notes" data-act="notes" id="t-notes" data-icon="jot" title="Quick note (Ctrl+Alt+N)" aria-label="Quick note"></button>
-    <button class="ib" data-tool="mon" data-act="mon" id="t-mon" data-icon="pulse" title="Processor, memory and network" aria-label="System monitor"></button>
-    <button class="ib" data-tool="beam" data-act="beam" id="t-beam" data-icon="phone" title="Send to phone / get from phone" aria-label="Phone beam"></button>
-    <button class="ib" data-tool="vault" data-act="vault" id="t-vault" data-icon="key" title="Passwords" aria-label="Passwords"></button>
-    <button class="ib" data-tool="watchdog" data-act="watchdog" id="t-watch" data-icon="activity" title="System Telemetry, Watchdog & Focus Soundscape" aria-label="System Watchdog"></button>
-    <button class="ib hidden" data-act="speedo" id="t-speedo" data-icon="shield" title="Speedo VPN" aria-label="Speedo VPN"></button>
-    <button class="ib" data-tool="timer" data-act="timer" data-icon="timer" title="Timer" aria-label="Focus Timer"></button>
-    <button class="ib hidden" data-act="shelf" id="t-shelf" data-icon="tray" draggable="true" title="File shelf — click to see the files, drag this button to take them all" aria-label="File shelf"></button>
-    <button class="ib" data-tool="inbox" data-act="inbox" id="t-inbox" data-icon="bell" title="Notifications" aria-label="Notifications"></button>
-    <button class="ib hidden" id="t-monitor" data-icon="monitor" title="Move to other monitor (right-click: both)" aria-label="Move to other monitor"></button>
-    <button class="ib" data-tool="settings" data-act="settings" id="t-gear" data-icon="gear" title="Settings" aria-label="Settings"></button>
+    <div class="tools-top">
+      <div class="tools-status">
+        <span id="t-time" class="strong">--:--</span>
+        <span id="t-date" class="dim" dir="auto" title="Click to switch calendar"></span>
+        <span id="t-bat" class="bat-chip dim"></span>
+        <span id="t-net" class="tag"></span>
+        <span id="t-agent" class="agent-chip" title="Antigravity Agent Pulse — Click to focus"></span>
+      </div>
+      <div class="tools-quick">
+        <button class="ib hidden" id="t-track" data-icon="note" title="Back to now playing" aria-label="Back to now playing"></button>
+        <button class="ib" id="t-play" data-icon="play" title="Play / Pause" aria-label="Play / Pause"></button>
+        <button class="ib hidden" id="t-shelf" data-act="shelf" data-icon="tray" draggable="true" title="File shelf — click to see the files, drag this button to take them all" aria-label="File shelf"></button>
+        <button class="ib hidden" id="t-speedo" data-act="speedo" data-icon="shield" title="Speedo VPN" aria-label="Speedo VPN"></button>
+        <button class="ib hidden" id="t-monitor" data-icon="monitor" title="Move to other monitor (right-click: both)" aria-label="Move to other monitor"></button>
+        <button class="ib" id="t-gear" data-tool="settings" data-act="settings" data-icon="gear" title="Settings" aria-label="Settings"></button>
+      </div>
+    </div>
+    <div class="tools-dock">
+      <button class="ib" id="t-cmd" data-tool="cmd" data-icon="search" title="Command Bar (Alt+Space)" aria-label="Command Bar"></button>
+      <button class="ib" id="t-deck" data-tool="deck" data-icon="bolt" title="Quick Control Deck" aria-label="Quick Control Deck"></button>
+      <button class="ib" id="t-mixer" data-tool="mixer" data-icon="speaker" title="Per-App Audio Mixer" aria-label="Audio Mixer"></button>
+      <button class="ib" id="t-eyedrop" data-tool="eyedrop" data-icon="drop" title="Screen Eyedropper" aria-label="Screen Eyedropper"></button>
+      <button class="ib" id="t-mirror" data-tool="mirror" data-icon="cam" title="Webcam Mirror Peek" aria-label="Mirror Peek"></button>
+      <button class="ib" data-tool="screenshot" data-act="screenshot" data-icon="shot" title="Screenshot" aria-label="Screenshot"></button>
+      <button class="ib" data-tool="ocr" data-act="ocr" data-icon="scan" title="Grab text from the screen: drag a box around it (Ctrl+Alt+T)" aria-label="Grab text from screen"></button>
+      <button class="ib" id="t-clips" data-tool="clips" data-act="clips" data-icon="clipboard" title="Clipboard history" aria-label="Clipboard history"></button>
+      <button class="ib" id="t-notes" data-tool="notes" data-act="notes" data-icon="jot" title="Quick note (Ctrl+Alt+N)" aria-label="Quick note"></button>
+      <button class="ib" id="t-mon" data-tool="mon" data-act="mon" data-icon="pulse" title="Processor, memory and network" aria-label="System monitor"></button>
+      <button class="ib" id="t-beam" data-tool="beam" data-act="beam" data-icon="phone" title="Send to phone / get from phone" aria-label="Phone beam"></button>
+      <button class="ib" id="t-vault" data-tool="vault" data-act="vault" data-icon="key" title="Passwords" aria-label="Passwords"></button>
+      <button class="ib" id="t-watch" data-tool="watchdog" data-act="watchdog" data-icon="activity" title="System Telemetry, Watchdog & Focus Soundscape" aria-label="System Watchdog"></button>
+      <button class="ib" data-tool="timer" data-act="timer" data-icon="timer" title="Timer" aria-label="Focus Timer"></button>
+      <button class="ib" id="t-inbox" data-tool="inbox" data-act="inbox" data-icon="bell" title="Notifications" aria-label="Notifications"></button>
+    </div>
   </div>
 
   <!-- now playing -->

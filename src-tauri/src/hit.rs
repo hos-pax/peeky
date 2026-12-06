@@ -1126,7 +1126,7 @@ pub fn start() {
                         let l = ocx - ohalf;
                         let ri = ocx + ohalf;
                         let top = or.top + (2.0 * osc).round() as i32;
-                        let bot = or.top + (52.0 * osc).round() as i32;
+                        let bot = or.top + ((if o.pill_width > 220.0 { 88.0 } else { 54.0 }) * osc).round() as i32;
                         if pt.x >= l && pt.x <= ri && pt.y >= top && pt.y <= bot {
                             Some((l, top, ri, bot))
                         } else {
