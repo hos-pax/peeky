@@ -89,7 +89,7 @@ static WHEEL_L: AtomicI32 = AtomicI32::new(0);
 static WHEEL_T: AtomicI32 = AtomicI32::new(0);
 static WHEEL_R: AtomicI32 = AtomicI32::new(0);
 static WHEEL_B: AtomicI32 = AtomicI32::new(0);
-static WHEEL_TX: OnceLock<mpsc::SyncSender<(f32, bool)>> = OnceLock::new();
+static WHEEL_TX: OnceLock<mpsc::SyncSender<(f32, bool, bool)>> = OnceLock::new();
 
 fn slot_hwnd(raw: isize) -> HWND {
     HWND(raw as *mut c_void)
@@ -1187,9 +1187,10 @@ unsafe extern "system" fn ll_mouse_proc(code: i32, wparam: WPARAM, lparam: LPARA
                 let raw_delta = ((info.mouseData >> 16) as u16) as i16;
                 let notches = raw_delta as f32 / 120.0;
                 let shift = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
+                let alt = (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0;
                 if notches.abs() > 0.01 {
                     if let Some(tx) = WHEEL_TX.get() {
-                        let _ = tx.try_send((notches, shift));
+                        let _ = tx.try_send((notches, shift, alt));
                     }
                     return LRESULT(1);
                 }
@@ -1200,21 +1201,27 @@ unsafe extern "system" fn ll_mouse_proc(code: i32, wparam: WPARAM, lparam: LPARA
 }
 
 pub fn start_wheel_hook() {
-    let (tx, rx) = mpsc::sync_channel::<(f32, bool)>(64);
+    let (tx, rx) = mpsc::sync_channel::<(f32, bool, bool)>(64);
     let _ = WHEEL_TX.set(tx);
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        while let Ok((notches, shift)) = rx.recv() {
+        while let Ok((notches, shift, alt)) = rx.recv() {
             let mut sum = notches;
             let mode_shift = shift;
-            while let Ok((n, s)) = rx.try_recv() {
-                if s == mode_shift {
+            let mode_alt = alt;
+            while let Ok((n, s, a)) = rx.try_recv() {
+                if s == mode_shift && a == mode_alt {
                     sum += n;
                 } else {
                     break;
                 }
             }
-            if mode_shift {
+            if mode_alt {
+                let step = (sum * 5.0).round() as i32;
+                if step != 0 {
+                    crate::deck::brightness_step(step);
+                }
+            } else if mode_shift {
                 if let Some((app, pct)) = audio::adjust_active_app_volume(sum * 0.04) {
                     sys::helper(json!({ "t": "app-vol", "app": app, "pct": pct }));
                 }
@@ -1318,10 +1325,18 @@ pub fn start_hotkey() {
                     sys::log("Ctrl+Alt+T is taken by another program");
                 }
                 let _ = RegisterHotKey(None, 5, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'G' as u32);
+                let _ = RegisterHotKey(None, 6, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'M' as u32);
+                if RegisterHotKey(None, 7, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32).is_err() {
+                    sys::log("Alt+Space is taken by another program (Ctrl+Alt+Space remains active)");
+                }
+                let _ = RegisterHotKey(None, 8, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32);
             } else if !want_core && have_core {
                 let _ = UnregisterHotKey(None, 1);
                 let _ = UnregisterHotKey(None, 2);
                 let _ = UnregisterHotKey(None, 5);
+                let _ = UnregisterHotKey(None, 6);
+                let _ = UnregisterHotKey(None, 7);
+                let _ = UnregisterHotKey(None, 8);
                 have_core = false;
             }
             let mut msg = MSG::default();
@@ -1331,6 +1346,13 @@ pub fn start_hotkey() {
                         1 => sys::emit_to("main", "hotkey", "note"),
                         2 => crate::ocr::start(),
                         5 => sys::emit("hotkey", "game-peek"),
+                        6 => {
+                            std::thread::spawn(|| {
+                                let _ = crate::deck::mic_toggle();
+                            });
+                            sys::emit_to("main", "hotkey", "mic-mute");
+                        }
+                        7 | 8 => sys::emit_to("main", "hotkey", "cmd-bar"),
                         _ => {}
                     }
                 }

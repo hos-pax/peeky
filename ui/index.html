@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Peeky</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="v11.css">
 </head>
 <body>
 <div id="glow"></div>
@@ -19,7 +20,7 @@
 
   <!-- idle: just the time (or a running countdown) -->
   <div class="view on" data-view="idle">
-    <span id="i-cowl"><img id="bat-cowl" src="assets/batman-cowl.png" alt="" aria-hidden="true"><span id="i-face"><i></i><i></i></span></span><span id="i-time">--:--</span><span id="i-shelf"></span>
+    <span id="i-cowl"><img id="bat-cowl" src="assets/batman-cowl.png" alt="" aria-hidden="true"><span id="i-face"><i></i><i></i></span></span><span id="i-time">--:--</span><span id="i-shelf"></span><span id="i-mic-muted" class="idle-badge hidden" title="Mic muted (Ctrl+Alt+M)"></span><span id="i-caff" class="idle-badge hidden" title="Caffeine active"></span>
   </div>
 
   <!-- hover on idle: a one-line tray -->
@@ -32,20 +33,25 @@
     <span class="sep"></span>
     <button class="ib hidden" id="t-track" data-icon="note" title="Back to now playing" aria-label="Back to now playing"></button>
     <button class="ib" id="t-play" data-icon="play" title="Play / Pause" aria-label="Play / Pause"></button>
-    <button class="ib" data-act="screenshot" data-icon="shot" title="Screenshot" aria-label="Screenshot"></button>
-    <button class="ib" data-act="ocr" data-icon="scan" title="Grab text from the screen: drag a box around it (Ctrl+Alt+T)" aria-label="Grab text from screen"></button>
-    <button class="ib" data-act="clips" id="t-clips" data-icon="clipboard" title="Clipboard history" aria-label="Clipboard history"></button>
-    <button class="ib" data-act="notes" id="t-notes" data-icon="jot" title="Quick note (Ctrl+Alt+N)" aria-label="Quick note"></button>
-    <button class="ib" data-act="mon" id="t-mon" data-icon="pulse" title="Processor, memory and network" aria-label="System monitor"></button>
-    <button class="ib" data-act="beam" id="t-beam" data-icon="phone" title="Send to phone / get from phone" aria-label="Phone beam"></button>
-    <button class="ib" data-act="vault" id="t-vault" data-icon="key" title="Passwords" aria-label="Passwords"></button>
-    <button class="ib" data-act="watchdog" id="t-watch" data-icon="activity" title="System Telemetry, Watchdog & Focus Soundscape" aria-label="System Watchdog"></button>
+    <button class="ib" id="t-cmd" data-tool="cmd" data-icon="search" title="Command Bar (Alt+Space)" aria-label="Command Bar"></button>
+    <button class="ib" id="t-deck" data-tool="deck" data-icon="bolt" title="Quick Control Deck" aria-label="Quick Control Deck"></button>
+    <button class="ib" id="t-mixer" data-tool="mixer" data-icon="speaker" title="Per-App Audio Mixer" aria-label="Audio Mixer"></button>
+    <button class="ib" id="t-eyedrop" data-tool="eyedrop" data-icon="drop" title="Screen Eyedropper" aria-label="Screen Eyedropper"></button>
+    <button class="ib" id="t-mirror" data-tool="mirror" data-icon="cam" title="Webcam Mirror Peek" aria-label="Mirror Peek"></button>
+    <button class="ib" data-tool="screenshot" data-act="screenshot" data-icon="shot" title="Screenshot" aria-label="Screenshot"></button>
+    <button class="ib" data-tool="ocr" data-act="ocr" data-icon="scan" title="Grab text from the screen: drag a box around it (Ctrl+Alt+T)" aria-label="Grab text from screen"></button>
+    <button class="ib" data-tool="clips" data-act="clips" id="t-clips" data-icon="clipboard" title="Clipboard history" aria-label="Clipboard history"></button>
+    <button class="ib" data-tool="notes" data-act="notes" id="t-notes" data-icon="jot" title="Quick note (Ctrl+Alt+N)" aria-label="Quick note"></button>
+    <button class="ib" data-tool="mon" data-act="mon" id="t-mon" data-icon="pulse" title="Processor, memory and network" aria-label="System monitor"></button>
+    <button class="ib" data-tool="beam" data-act="beam" id="t-beam" data-icon="phone" title="Send to phone / get from phone" aria-label="Phone beam"></button>
+    <button class="ib" data-tool="vault" data-act="vault" id="t-vault" data-icon="key" title="Passwords" aria-label="Passwords"></button>
+    <button class="ib" data-tool="watchdog" data-act="watchdog" id="t-watch" data-icon="activity" title="System Telemetry, Watchdog & Focus Soundscape" aria-label="System Watchdog"></button>
     <button class="ib hidden" data-act="speedo" id="t-speedo" data-icon="shield" title="Speedo VPN" aria-label="Speedo VPN"></button>
-    <button class="ib" data-act="timer" data-icon="timer" title="Timer" aria-label="Focus Timer"></button>
+    <button class="ib" data-tool="timer" data-act="timer" data-icon="timer" title="Timer" aria-label="Focus Timer"></button>
     <button class="ib hidden" data-act="shelf" id="t-shelf" data-icon="tray" draggable="true" title="File shelf — click to see the files, drag this button to take them all" aria-label="File shelf"></button>
-    <button class="ib" data-act="inbox" id="t-inbox" data-icon="bell" title="Notifications" aria-label="Notifications"></button>
+    <button class="ib" data-tool="inbox" data-act="inbox" id="t-inbox" data-icon="bell" title="Notifications" aria-label="Notifications"></button>
     <button class="ib hidden" id="t-monitor" data-icon="monitor" title="Move to other monitor (right-click: both)" aria-label="Move to other monitor"></button>
-    <button class="ib" data-act="settings" id="t-gear" data-icon="gear" title="Settings" aria-label="Settings"></button>
+    <button class="ib" data-tool="settings" data-act="settings" id="t-gear" data-icon="gear" title="Settings" aria-label="Settings"></button>
   </div>
 
   <!-- now playing -->
@@ -71,6 +77,7 @@
     <span id="n-app" class="dim" dir="auto"></span>
     <span id="n-title" class="strong" dir="auto"></span>
     <span id="n-body" class="mqbox" dir="auto"><span class="mq"></span></span>
+    <button id="n-otp" class="otp-chip hidden" title="Copy 2FA code"></button>
   </div>
 
   <!-- short status line: copied text, charger, Bluetooth device, files held -->
@@ -155,6 +162,14 @@
     <button class="ib small" id="g-cancel" data-icon="close" title="Close without saving" aria-label="Cancel password generator"></button>
   </div>
 
+  <!-- v11.0 Command Bar (Alt+Space / Ctrl+Alt+Space) -->
+  <div class="view" data-view="cmd">
+    <span id="cm-ico" class="glyph blue" data-icon="search"></span>
+    <input id="cm-in" type="text" placeholder="محاسبه، تبدیل واحد، tr متن، tm 25، caff، deck..." spellcheck="false" autocomplete="off" dir="auto">
+    <button id="cm-res" class="cm-pill hidden" title="Enter or click to copy / run" dir="auto"></button>
+    <button class="ib small" id="cm-close" data-icon="close" title="Close (Esc)" aria-label="Close command bar"></button>
+  </div>
+
   <!-- track position: a hairline that becomes a scrubber when the cursor reaches the bottom edge -->
   <div id="seek"><i id="seek-fill"></i><b id="seek-knob"></b></div>
 
@@ -175,5 +190,6 @@
 
 <script src="bridge.js"></script>
 <script src="app.js"></script>
+<script src="v11.js"></script>
 </body>
 </html>

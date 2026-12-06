@@ -5,6 +5,9 @@ mod audio;
 mod audio_dev;
 mod beam;
 mod clip;
+mod cmd;
+mod deck;
+mod eyedrop;
 mod hit;
 mod lyrics;
 mod media;
@@ -16,6 +19,7 @@ mod persian;
 mod poll;
 mod settings;
 mod shelf;
+mod shelf_ops;
 mod speedo;
 mod store;
 mod sys;
@@ -359,6 +363,80 @@ async fn audio_cycle_output() -> Value {
         .unwrap_or_else(|_| serde_json::json!({ "ok": false, "devices": [] }))
 }
 
+// ---------------------------------------------------------------- commands: v11.0 deck, command bar, eyedropper & shelf ops
+#[tauri::command(async)]
+async fn deck_brightness_list() -> Value {
+    tauri::async_runtime::spawn_blocking(deck::brightness_list).await.unwrap_or_else(|_| serde_json::json!([]))
+}
+#[tauri::command(async)]
+async fn deck_brightness_set(key: String, value: u32) -> Value {
+    tauri::async_runtime::spawn_blocking(move || deck::brightness_set(key, value)).await.unwrap_or_else(|_| serde_json::json!({ "ok": false }))
+}
+#[tauri::command(async)]
+async fn deck_mic_state() -> Value {
+    tauri::async_runtime::spawn_blocking(deck::mic_state).await.unwrap_or_else(|_| serde_json::json!({ "available": false, "muted": false }))
+}
+#[tauri::command(async)]
+async fn deck_mic_toggle() -> Value {
+    tauri::async_runtime::spawn_blocking(deck::mic_toggle).await.unwrap_or_else(|_| serde_json::json!({ "ok": false }))
+}
+#[tauri::command(async)]
+async fn deck_mixer_list() -> Value {
+    tauri::async_runtime::spawn_blocking(deck::mixer_list).await.unwrap_or_else(|_| serde_json::json!([]))
+}
+#[tauri::command(async)]
+async fn deck_mixer_set(pid: u32, vol: Option<f32>, muted: Option<bool>) -> bool {
+    tauri::async_runtime::spawn_blocking(move || deck::mixer_set(pid, vol, muted)).await.unwrap_or(false)
+}
+#[tauri::command]
+fn deck_caffeine_state() -> Value {
+    deck::caffeine_state()
+}
+#[tauri::command]
+fn deck_caffeine_set(minutes: i32) -> Value {
+    deck::caffeine_set(minutes)
+}
+#[tauri::command(async)]
+async fn deck_desktop_state() -> Value {
+    tauri::async_runtime::spawn_blocking(deck::desktop_icons_state).await.unwrap_or_else(|_| serde_json::json!({ "ok": false }))
+}
+#[tauri::command(async)]
+async fn deck_desktop_toggle() -> Value {
+    tauri::async_runtime::spawn_blocking(deck::desktop_icons_toggle).await.unwrap_or_else(|_| serde_json::json!({ "ok": false }))
+}
+#[tauri::command(async)]
+async fn deck_bt_batteries() -> Value {
+    tauri::async_runtime::spawn_blocking(deck::bt_batteries).await.unwrap_or_else(|_| serde_json::json!([]))
+}
+#[tauri::command]
+fn cmd_eval(query: String) -> Value {
+    cmd::eval_query(&query)
+}
+#[tauri::command(async)]
+async fn cmd_translate(text: String) -> Value {
+    tauri::async_runtime::spawn_blocking(move || cmd::translate(&text)).await.unwrap_or_else(|_| serde_json::json!({ "ok": false }))
+}
+#[tauri::command]
+fn cmd_extract_otp(title: String, body: String, app: String) -> Option<String> {
+    cmd::extract_otp(&title, &body, &app)
+}
+#[tauri::command(async)]
+async fn eyedrop_sample() -> Value {
+    tauri::async_runtime::spawn_blocking(eyedrop::sample_cursor).await.unwrap_or_else(|_| serde_json::json!({ "ok": false }))
+}
+#[tauri::command(async)]
+async fn shelf_zip() -> Value {
+    tauri::async_runtime::spawn_blocking(shelf_ops::zip_shelf).await.unwrap_or_else(|_| serde_json::json!({ "ok": false }))
+}
+#[tauri::command(async)]
+async fn shelf_convert(path: String, format: String) -> Value {
+    tauri::async_runtime::spawn_blocking(move || shelf_ops::convert_image(&path, &format)).await.unwrap_or_else(|_| serde_json::json!({ "ok": false }))
+}
+#[tauri::command(async)]
+async fn shelf_read_b64(path: String) -> Value {
+    tauri::async_runtime::spawn_blocking(move || shelf_ops::read_image_b64(&path)).await.unwrap_or_else(|_| serde_json::json!({ "ok": false }))
+}
+
 // ---------------------------------------------------------------- commands: notes and vault
 #[tauri::command]
 fn notes_get() -> Value {
@@ -568,6 +646,9 @@ fn main() {
             notes_get, note_save, note_pin, note_fired, note_remove,
             telemetry_get, watchdog_scan, watchdog_clean, watchdog_kill, agy_focus,
             lyrics_get, lyrics_search, lyrics_pick, lyrics_offset, lyrics_probe, audio_outputs, audio_set_output, audio_cycle_output,
+            deck_brightness_list, deck_brightness_set, deck_mic_state, deck_mic_toggle, deck_mixer_list, deck_mixer_set,
+            deck_caffeine_state, deck_caffeine_set, deck_desktop_state, deck_desktop_toggle, deck_bt_batteries,
+            cmd_eval, cmd_translate, cmd_extract_otp, eyedrop_sample, shelf_zip, shelf_convert, shelf_read_b64,
             vault_list, vault_generate, vault_save, vault_edit, fg_context, set_mon, beam_start, beam_stop, beam_pick_dir, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out
         ])
         .setup(move |app| {

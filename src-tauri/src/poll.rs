@@ -88,12 +88,31 @@ struct Bluetooth {
     now: Option<HashSet<String>>,
     last: Option<HashSet<String>>,
     said: HashMap<String, Instant>,
+    batts: HashMap<String, u64>,
+    last_batt_json: String,
 }
 impl Bluetooth {
     fn new() -> Self {
         let c = BluetoothConnectionStatus::Connected;
         let selectors = [BluetoothDevice::GetDeviceSelectorFromConnectionStatus(c), BluetoothLEDevice::GetDeviceSelectorFromConnectionStatus(c)].into_iter().flatten().collect();
-        Self { selectors, now: None, last: None, said: HashMap::new() }
+        Self { selectors, now: None, last: None, said: HashMap::new(), batts: HashMap::new(), last_batt_json: String::new() }
+    }
+    fn poll_batteries(&mut self) {
+        let list = crate::deck::bt_batteries();
+        let s = list.to_string();
+        if let Some(arr) = list.as_array() {
+            let mut m = HashMap::new();
+            for item in arr {
+                if let (Some(name), Some(pct)) = (item["name"].as_str(), item["percent"].as_u64()) {
+                    m.insert(name.to_lowercase(), pct);
+                }
+            }
+            self.batts = m;
+        }
+        if s != self.last_batt_json {
+            self.last_batt_json = s;
+            sys::helper(json!({ "t": "btBatt", "list": list }));
+        }
     }
     fn poll(&mut self) {
         let mut set = HashSet::new();
@@ -109,10 +128,13 @@ impl Bluetooth {
         }
         // a change counts once two polls in a row agree (radios flap), and each device speaks at most once a minute
         if let (Some(last), Some(now)) = (&self.last, &mut self.now) {
+            let batts = &self.batts;
             let mut say = |said: &mut HashMap<String, Instant>, name: &str, on: bool| {
                 if said.get(name).is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
                     said.insert(name.to_string(), Instant::now());
-                    sys::helper(json!({ "t": "bt", "name": name, "on": on }));
+                    let nl = name.to_lowercase();
+                    let batt = batts.iter().find(|(k, _)| nl.contains(k.as_str()) || k.contains(nl.as_str())).map(|(_, v)| *v);
+                    sys::helper(json!({ "t": "bt", "name": name, "on": on, "battery": batt }));
                 }
             };
             for k in &set {
@@ -280,6 +302,9 @@ pub fn start() {
             }
             if start.elapsed() > Duration::from_secs(2) && every("bt", 6000) {
                 timed("bt", || bt.poll());
+            }
+            if start.elapsed() > Duration::from_secs(3) && every("btBatt", 18000) {
+                timed("btBatt", || bt.poll_batteries());
             }
         }
     });

@@ -462,6 +462,7 @@ function nextNotif() {
   stopMarquee(box);
   box.firstElementChild.textContent = body;
   box.classList.toggle('empty', !body);
+  if (window.__v11 && window.__v11.onShowNotif) window.__v11.onShowNotif(n);
   st.notif = n;
   bump(); render();
   startMarquee(box, true);                 // long text travels while it is up, but never keeps the notification up
@@ -512,6 +513,7 @@ function renderFiles() {
     const e = document.createElement('div'); e.className = 'row empty wide'; e.textContent = 'Drop files on the pill to hold them';
     stackList.appendChild(e); return;
   }
+  if (window.__v11 && window.__v11.renderShelfActions) window.__v11.renderShelfActions();
   st.shelf.forEach((f, i) => {
     const row = document.createElement('div'); row.className = 'row file'; row.style.setProperty('--i', Math.min(i, 6));
     row.draggable = true; row.title = 'Drag this out to drop the file somewhere — click to show it in its folder';
@@ -586,6 +588,7 @@ function renderStack() {
   if (st.stackKind === 'beam') { renderBeam(); return; }
   if (st.stackKind === 'mon') { renderMon(); return; }
   if (st.stackKind === 'tour') { renderTour(); return; }
+  if (window.__v11 && window.__v11.renderStack && window.__v11.renderStack(st.stackKind)) return;
   $('#stack-clear').textContent = 'Clear all';
   $('#stack-clear').classList.toggle('hidden', !st.history.length);
   if (!st.history.length) {
@@ -649,6 +652,7 @@ function setStack(open, kind) {
   if (open && kind === 'vault') { st.vaultQ = ''; st.vaultSel = 0; stackHead.dataset.kind = ''; }
   if (st.stackOpen && st.stackKind === 'beam' && !(open && kind === 'beam')) beamClose();
   if (open && kind === 'beam') beamOpen();
+  if (window.__v11 && window.__v11.onSetStack) window.__v11.onSetStack(open, kind, st.stackOpen, st.stackKind);
   st.stackOpen = open;
   window.qazi.setStackOpen(open);
   if (open) st.stackKind = kind;
@@ -694,12 +698,14 @@ function dropHistory(id) {
   if (st.history.length !== before && st.stackOpen && st.stackKind === 'notifs') renderStack();
 }
 function onNotif(m) {
-  const n = { id: String(m.id), aumid: m.aumid, app: m.app, title: m.title, body: m.body, icon: m.icon, ts: m.ts || Date.now() };
+  const n = { id: String(m.id), aumid: m.aumid, app: m.app, title: m.title, body: m.body, icon: m.icon, ts: m.ts || Date.now(), otp: m.otp || null };
   if (!n.title && !n.body) return;
   addHistory(n);
   if (m.old) return;                       // it was already waiting in the notification center
   if (st.stackOpen && st.stackKind === 'notifs') { bump(); return; }    // the list is open: it simply appears on top
+  if (timer.running && st.settings && st.settings.focusDnd !== false && !n.otp) return; // Focus DND suppresses non-OTP popups
   st.unseen++; updateBadge();
+  if (window.__v11 && window.__v11.onNotif) window.__v11.onNotif(n);
   showNotif(n);
 }
 $('#stack-clear').addEventListener('click', () => {
@@ -800,6 +806,9 @@ const DEFAULT_PAL = ['#1f0e6b', '#33199a', '#4c2cbf'];     // dark violet night 
 // Skins: animated surfaces the pill can wear. At rest they move slowly; with music they react to the sound.
 const THEMES = {
   liquid: { name: 'Liquid Glass', pal: ['#38bdf8', '#818cf8', '#e879f9'] },
+  'obsidian-gold': { name: 'Obsidian Gold', pal: ['#f5c56b', '#d4a039', '#fef0c7'] },
+  'liquid-frost': { name: 'Liquid Frost', pal: ['#e0f2fe', '#7dd3fc', '#ffffff'] },
+  'gotham-carbon': { name: 'Gotham Carbon', pal: ['#38bdf8', '#64748b', '#94a3b8'] },
   batman: { name: 'Armored Batman', pal: ['#475569', '#93c5fd', '#e0f2fe'] },
   nebula: { name: 'Nebula', pal: ['#7a1fd1', '#c0269a', '#ff4f9a'] },
   crystal: { name: 'Sapphire', pal: ['#2b36d9', '#5a48f0', '#9a6bff'] },
@@ -1510,6 +1519,7 @@ window.qazi.onHelper((m) => {
     st.hudAct = () => window.qazi.agyFocus();
     views.hud.classList.add('act');
     emote('happy', 1100);
+    if (window.__v11 && window.__v11.batRadar) window.__v11.batRadar();
   }
   else if (m.t === 'heavy-done') {
     if (!st.watchdogAlerts || st.game) return;
@@ -1576,7 +1586,11 @@ window.qazi.onHelper((m) => {
   else if (m.t === 'bt') {
     if (!st.deviceAlerts || st.game) return;
     const audio = /bud|pod|head|ear|speaker|sound|audio|jbl|sony|bose|beats|wh-|wf-|anker|jabra/i.test(m.name);
-    showHud(audio ? 'headphones' : 'bluetooth', m.name, m.on ? 'Connected' : 'Disconnected', 2600, m.on ? 'blue pop' : 'faded');
+    const battSuffix = m.battery != null ? ` (${m.battery}%)` : '';
+    showHud(audio ? 'headphones' : 'bluetooth', m.name + battSuffix, m.on ? 'Connected' : 'Disconnected', 2600, m.on ? 'blue pop' : 'faded');
+  }
+  else if (m.t === 'btBatt') {
+    if (window.__v11 && window.__v11.onBtBatt) window.__v11.onBtBatt(m.list);
   }
   else if (m.t === 'update') {
     st.update = m.version; gearBadge.classList.add('on');
@@ -1769,6 +1783,43 @@ function paintLiquid(g, t, x0, x1, W, A, P) {
 const PAINT = {
   sky: paintSky,
   liquid() {},
+  'obsidian-gold'(g, t, dt, x0, x1, W, A) {
+    const gr = g.createLinearGradient(x0, 0, x0 + W, SKY_H);
+    gr.addColorStop(0, '#070605'); gr.addColorStop(0.5, '#17120a'); gr.addColorStop(1, '#090704');
+    g.globalAlpha = A * 0.94; g.fillStyle = gr; g.fillRect(x0, 0, W, SKY_H);
+    const sx = x0 + ((Math.sin(t * 0.00055) * 0.5 + 0.5) * W);
+    const sg = g.createRadialGradient(sx, 10, 2, sx, 16, Math.max(44, W * 0.28));
+    sg.addColorStop(0, `rgba(245, 197, 107, ${(0.18 + bass * 0.24).toFixed(3)})`);
+    sg.addColorStop(0.55, `rgba(212, 160, 57, ${(0.07 + energy * 0.12).toFixed(3)})`);
+    sg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = sg; g.fillRect(x0, 0, W, SKY_H);
+  },
+  'liquid-frost'(g, t, dt, x0, x1, W, A) {
+    const gr = g.createLinearGradient(x0, 0, x0, SKY_H);
+    gr.addColorStop(0, 'rgba(224, 242, 254, 0.34)');
+    gr.addColorStop(0.5, 'rgba(186, 230, 253, 0.20)');
+    gr.addColorStop(1, 'rgba(125, 211, 252, 0.28)');
+    g.globalAlpha = A; g.fillStyle = gr; g.fillRect(x0, 0, W, SKY_H);
+    const sx = x0 + ((Math.cos(t * 0.0005) * 0.5 + 0.5) * W);
+    const sheen = g.createRadialGradient(sx, 6, 2, sx, 14, Math.max(46, W * 0.32));
+    sheen.addColorStop(0, `rgba(255, 255, 255, ${(0.28 + bass * 0.22).toFixed(3)})`);
+    sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    g.fillStyle = sheen; g.fillRect(x0, 0, W, SKY_H);
+  },
+  'gotham-carbon'(g, t, dt, x0, x1, W, A) {
+    const gr = g.createLinearGradient(x0, 0, x0 + W, SKY_H);
+    gr.addColorStop(0, '#04060a'); gr.addColorStop(0.5, '#0b1220'); gr.addColorStop(1, '#04060a');
+    g.globalAlpha = A * 0.94; g.fillStyle = gr; g.fillRect(x0, 0, W, SKY_H);
+    g.fillStyle = 'rgba(148, 163, 184, 0.08)';
+    for (let y = 3; y < SKY_H; y += 4) {
+      for (let x = x0 + ((y % 8 === 3) ? 2 : 5); x < x0 + W; x += 6) g.fillRect(x, y, 1.4, 1.4);
+    }
+    const px = x0 + ((Math.sin(t * 0.0008) * 0.5 + 0.5) * W);
+    const rim = g.createRadialGradient(px, 14, 1, px, 16, Math.max(42, W * 0.25));
+    rim.addColorStop(0, `rgba(56, 189, 248, ${(0.14 + bass * 0.24).toFixed(3)})`);
+    rim.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rim; g.fillRect(x0, 0, W, SKY_H);
+  },
   // a rich dark frosted galaxy: clouds of magenta and violet drifting over ~72% frosted glass
   nebula(g, t, dt, x0, x1, W, A) {
     g.globalAlpha = A; g.fillStyle = 'rgba(8, 4, 15, 0.72)'; g.fillRect(x0, 0, W, SKY_H);
@@ -2922,7 +2973,7 @@ function glUploadBackdrop(m) {
   } catch { /* ignore malformed backdrop chunk */ }
 }
 function glassActive() {
-  return !!(glCtx && glProg && !st.tucked && !aura && st.skin !== 'neon' && st.skin !== 'batman' && (st.liquidGlass || lookNow === 'liquid'));
+  return !!(glCtx && glProg && !st.tucked && !aura && st.skin !== 'neon' && st.skin !== 'batman' && (st.liquidGlass || lookNow === 'liquid' || lookNow === 'liquid-frost'));
 }
 function drawGlassGL(t, dt) {
   const on = glassActive();
@@ -2973,7 +3024,8 @@ function frame(t) {
 }
 function frameBody(t) {
   const playing = st.media.playing && musicOn();
-  const hasTopFx = !!(dragEchoes.length || edgeSweeps.length || slipstreams.length || impactBlooms.length || portalSlits.length || lyricMotes.length || batSwarms.length || st.pillDrag || mergePullActive);
+  const v11Active = !!(window.__v11 && window.__v11.hasActiveFx && window.__v11.hasActiveFx());
+  const hasTopFx = !!(dragEchoes.length || edgeSweeps.length || slipstreams.length || impactBlooms.length || portalSlits.length || lyricMotes.length || batSwarms.length || st.pillDrag || mergePullActive || v11Active);
   const plain = st.skin === 'black' || st.skin === 'neon';
   const look = !plain ? st.skin : playing && st.visuals && st.react ? 'sky' : null;
   if (look !== lookNow) {
@@ -3070,6 +3122,7 @@ function frameBody(t) {
       barsG.beginPath(); barsG.roundRect(x0 + i * (bw + gap), (h - bh) / 2, bw, bh, 3); barsG.fill();
     }
   }
+  if (window.__v11 && window.__v11.onFrame) window.__v11.onFrame(t, dt, { playing, bass, energy, levels, pillBox });
   return 0;
 }
 requestAnimationFrame(frame);
@@ -4079,7 +4132,10 @@ const SETTINGS = {
   noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt+N note · Ctrl+Alt+T text grab'],
   soundFx: ['toggle', 'Sound effects', 'Soft tactile tones & drops'],
   tour: ['button', 'What Peeky can do', '', 'Show me'],
-  skin: ['swatch', 'Theme', '', ['black', 'liquid', 'batman', 'nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon']],
+  skin: ['swatch', 'Theme', '', ['black', 'liquid', 'obsidian-gold', 'liquid-frost', 'gotham-carbon', 'batman', 'nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon']],
+  pillSize: ['seg', 'Pill size', 'Compact, Standard or Wide density', [['compact', 'Compact'], ['standard', 'Std'], ['wide', 'Wide']]],
+  glassClarity: ['seg', 'Glass clarity', 'OLED dark, Frosted or Clear translucent', [['oled', 'OLED'], ['frosted', 'Frost'], ['clear', 'Clear']]],
+  fxLevel: ['seg', 'FX & Motion energy', 'Cinema adds spring physics & prismatic beat rim', [['minimal', 'Min'], ['balanced', 'Bal'], ['cinema', 'Cinema']]],
   liquidGlass: ['toggle', 'WebGL2 Liquid Glass', 'Optical specular refraction inside pill'],
   chameleonGlass: ['toggle', 'Adaptive chameleon tint', 'Matches bright/dark apps underneath'],
   musicReact: ['toggle', 'Theme moves with music'],
@@ -4094,6 +4150,7 @@ const SETTINGS = {
   gameStealth: ['toggle', 'Fullscreen game stealth', 'Ctrl+Alt+G compact GPU telemetry bar'],
   notifSeconds: ['step', 'A notification stays for', '', 2, 10, 's'],
   dnd: ['button', "Windows' own banners", 'Turn them off so they do not show twice', 'Open'],
+  focusDnd: ['toggle', 'Focus timer DND', 'Silently queues alerts while Focus Timer runs (2FA still pops)'],
   deviceAlerts: ['toggle', 'Charger and Bluetooth'],
   downloadAlerts: ['toggle', 'Downloads', 'Progress and finished files'],
   netAlerts: ['toggle', 'Internet and VPN changes'],
@@ -4110,8 +4167,8 @@ const SETTINGS = {
 };
 const SETTINGS_TABS = [
   ['general', 'gear', 'General', ['autoStart', 'autoUpdate', 'noteHotkey', 'soundFx', 'tour']],
-  ['look', 'drop', 'Look', ['skin', 'liquidGlass', 'chameleonGlass', 'musicReact', 'visuals', 'lyrics', 'face', 'calendar']],
-  ['pill', 'eye', 'Behaviour', ['autoHide', 'hideVideo', 'dualMonitors', 'secondaryAlwaysOpen', 'gameStealth', 'notifSeconds', 'dnd']],
+  ['look', 'drop', 'Look', ['skin', 'pillSize', 'glassClarity', 'fxLevel', 'liquidGlass', 'chameleonGlass', 'musicReact', 'visuals', 'lyrics', 'face', 'calendar']],
+  ['pill', 'eye', 'Behaviour', ['autoHide', 'hideVideo', 'dualMonitors', 'secondaryAlwaysOpen', 'gameStealth', 'focusDnd', 'notifSeconds', 'dnd']],
   ['alerts', 'bell', 'Alerts', ['deviceAlerts', 'downloadAlerts', 'netAlerts', 'sensorDot', 'copyPreview', 'agentPulse', 'watchdogAlerts']],
   ['tools', 'tray', 'Tools', ['shelf', 'clipHistory', 'smartCopy', 'persianHotkeys', 'beamDir', 'audioOut']],
 ];
@@ -4231,6 +4288,7 @@ function renderSettings() {
   }
   card.append(tabs, pane);
   stackList.appendChild(card);
+  if (window.__v11 && window.__v11.afterRenderSettings) window.__v11.afterRenderSettings(setTab, pane, s);
 }
 // What Peeky can do: one row per feature, under the pill. A click on a row tries the thing itself.
 const TOUR = [
@@ -4280,6 +4338,7 @@ window.qazi.onHotkey((what) => {
     if (st.game) { st.gamePeek = !st.gamePeek; st.revealUntil = Date.now() + 4500; render(); }
     else { st.holdUntil = Date.now() + 3000; setStack(!(st.stackOpen && st.stackKind === 'watchdog'), 'watchdog'); }
   }
+  else if (window.__v11 && window.__v11.onHotkey) window.__v11.onHotkey(what);
 });
 
 // ------------------------------------------------------------ the face & living bio-companion behaviors
@@ -4336,11 +4395,17 @@ const applySettings = (s) => {
   st.deviceAlerts = s.deviceAlerts !== false;
   st.shelfOn = s.shelf !== false;
   st.visuals = s.visuals !== false;
-  st.skin = ['liquid', 'batman', 'nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon'].includes(s.skin) ? s.skin : 'black';
+  st.skin = ['liquid', 'obsidian-gold', 'liquid-frost', 'gotham-carbon', 'batman', 'nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon'].includes(s.skin) ? s.skin : 'black';
   document.body.classList.toggle('skin-neon', st.skin === 'neon');
   document.body.classList.toggle('skin-batman', st.skin === 'batman');
+  document.body.classList.toggle('skin-obsidian-gold', st.skin === 'obsidian-gold');
+  document.body.classList.toggle('skin-liquid-frost', st.skin === 'liquid-frost');
+  document.body.classList.toggle('skin-gotham-carbon', st.skin === 'gotham-carbon');
   document.body.classList.toggle('bat-idle', st.skin === 'batman' && cur === 'idle' && !st.tucked);
   document.body.classList.toggle('face-clock', s.face === 'clock');
+  for (const sz of ['compact', 'standard', 'wide']) document.body.classList.toggle('size-' + sz, (s.pillSize || 'standard') === sz);
+  for (const cl of ['oled', 'frosted', 'clear']) document.body.classList.toggle('clarity-' + cl, (s.glassClarity || 'frosted') === cl);
+  for (const fx of ['minimal', 'balanced', 'cinema']) document.body.classList.toggle('fx-' + fx, (s.fxLevel || 'balanced') === fx);
   applyPal();
   st.smartCopy = s.smartCopy !== false;
   st.react = s.musicReact !== false;
@@ -4374,6 +4439,7 @@ const applySettings = (s) => {
     const nextPane = stackList.querySelector('.set-pane');
     if (nextPane) nextPane.scrollTop = y;
   }
+  if (window.__v11 && window.__v11.onSettings) window.__v11.onSettings(s);
   tick(); render();
   if (!s.toured && !toured) {        // the first start: say hello and offer the list of what it can do
     toured = true;
@@ -4495,7 +4561,8 @@ window.qazi.onOcr((r) => {
 });
 window.qazi.onClip((c) => {
   if (Date.now() < st.muteClipUntil) return;
-  const s = c.kind === 'text' && st.smartCopy && c.text ? smart(c.text) : null;
+  let s = c.kind === 'text' && st.smartCopy && c.text ? smart(c.text) : null;
+  if (!s && c.kind === 'text' && st.smartCopy && c.text && window.__v11 && window.__v11.smartExtra) s = window.__v11.smartExtra(c.text);
   if (s) {
     showHud(s.icon, s.title, s.text, 4200, s.tone);
     if (s.color) $('#h-icon').style.color = s.color;
@@ -4711,5 +4778,15 @@ window.qazi.onSettings(applySettings);
 window.qazi.getSettings().then(applySettings);
 window.qazi.getMonitorState().then(applyMonitorState);
 paintVol(); tick(); updateBadge(); paintStatus(); render();
-window.__qazi = { st, timer, showNotif, onNotif, onMedia, render, setStack, showHud, setShelf, quickNote, parseReminder, guessSite, emote, ask, tick, smart, calc, jalaliToGregorian, levels, fake: (v) => { st.fakeLevels = v; } };   // debug hooks
+window.__qazi = {
+  st, timer, views, island, side, stackEl, stackHead, stackList, face,
+  THEMES, PAINT, SETTINGS, SETTINGS_TABS, cachedThemeCols,
+  showNotif, onNotif, onMedia, render, renderStack, setStack, showHud, setShelf, quickNote, parseReminder,
+  guessSite, emote, ask, tick, smart, calc, jalaliToGregorian, levels, svg, setIcon, sfx, bump, pillGleam, flash,
+  wakeVisuals, applyPal, applySettings, fmtT, mediaPos, syncLyricLine, frameBody, drawGlassGL,
+  getBass: () => bass, getEnergy: () => energy, getLevels: () => levels, getPillBox: () => pillBox,
+  getCur: () => cur, getGoo: () => goo, getGooCtx: () => gooG, getFxTopCtx: () => fxTopG,
+  getIdleSettled: () => idleSettled, getSideN: () => sideN,
+  fake: (v) => { st.fakeLevels = v; },
+};   // debug & v11 module hooks
 })();

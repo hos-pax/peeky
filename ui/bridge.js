@@ -17,6 +17,7 @@ window.qazi = {
   onPress: on('press'), onRelease: on('release'), onOpen: on('open'), onHotkey: on('hotkey'), onNotes: on('notes'), onVault: on('vault'), onOcr: on('ocr'), onOcrRead: on('ocr-read'), onSpeedo: on('speedo'),
   onBeam: on('beam'), onMon: on('mon'), onDownloading: on('downloading'),
   onMonitorState: on('monitor-state'), onDragFx: on('drag-fx'), onPillLanded: on('pill-landed'), onMergePull: on('merge-pull'), onMergeComplete: on('merge-complete'),
+  onBrightness: on('brightness'), onMic: on('mic'), onCaffeine: on('caffeine'),
 
   setInteractive: (v) => quiet(invoke('set_interactive', { on: !!v })),
   setPillWidth: (w) => quiet(invoke('set_pill_width', { w: Number(w) || 0 })),
@@ -114,6 +115,26 @@ window.qazi = {
   audioOutputs: () => invoke('audio_outputs').catch(() => []),
   audioSetOutput: (id) => invoke('audio_set_output', { id }).catch(() => false),
   audioCycleOutput: () => invoke('audio_cycle_output').catch(() => ({ ok: false, devices: [] })),
+
+  deckBrightnessList: () => invoke('deck_brightness_list').catch(() => []),
+  deckBrightnessSet: (key, value) => invoke('deck_brightness_set', { key: String(key), value: Math.round(Number(value) || 0) }).catch(() => ({ ok: false })),
+  deckMicState: () => invoke('deck_mic_state').catch(() => ({ available: false, muted: false })),
+  deckMicToggle: () => invoke('deck_mic_toggle').catch(() => ({ ok: false })),
+  deckMixerList: () => invoke('deck_mixer_list').catch(() => []),
+  deckMixerSet: (pid, vol, muted) => invoke('deck_mixer_set', { pid: Number(pid) || 0, vol: vol == null ? null : Number(vol), muted: muted == null ? null : !!muted }).catch(() => false),
+  deckCaffeineState: () => invoke('deck_caffeine_state').catch(() => ({ active: false })),
+  deckCaffeineSet: (minutes) => invoke('deck_caffeine_set', { minutes: Math.round(Number(minutes) || 0) }).catch(() => ({ active: false })),
+  deckDesktopState: () => invoke('deck_desktop_state').catch(() => ({ ok: false })),
+  deckDesktopToggle: () => invoke('deck_desktop_toggle').catch(() => ({ ok: false })),
+  deckBtBatteries: () => invoke('deck_bt_batteries').catch(() => []),
+
+  cmdEval: (query) => invoke('cmd_eval', { query: String(query || '') }).catch(() => ({ ok: false })),
+  cmdTranslate: (text) => invoke('cmd_translate', { text: String(text || '') }).catch(() => ({ ok: false })),
+  cmdExtractOtp: (title, body, app) => invoke('cmd_extract_otp', { title: String(title || ''), body: String(body || ''), app: String(app || '') }).catch(() => null),
+  eyedropSample: () => invoke('eyedrop_sample').catch(() => ({ ok: false })),
+  shelfZip: () => invoke('shelf_zip').catch(() => ({ ok: false })),
+  shelfConvert: (path, format) => invoke('shelf_convert', { path: String(path || ''), format: String(format || 'png') }).catch(() => ({ ok: false })),
+  shelfReadB64: (path) => invoke('shelf_read_b64', { path: String(path || '') }).catch(() => ({ ok: false })),
 };
 window.addEventListener('error', (e) => quiet(invoke('debug_out', { text: '[page error] ' + e.message + ' @' + e.lineno })));
 })();

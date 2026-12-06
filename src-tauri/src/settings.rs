@@ -10,15 +10,21 @@ use windows::Win32::System::Registry::*;
 use crate::sys;
 
 static SETTINGS: Mutex<Option<Map<String, Value>>> = Mutex::new(None);
-const THEMES: [&str; 14] = ["black", "liquid", "nebula", "crystal", "ember", "reactor", "venom", "aurora", "neon", "batman", "cloud", "water", "lava", "ice"];
-const BOOLS: [&str; 25] = [
+const THEMES: [&str; 17] = [
+    "black", "liquid", "obsidian-gold", "liquid-frost", "gotham-carbon",
+    "nebula", "crystal", "ember", "reactor", "venom", "aurora", "neon", "batman", "cloud", "water", "lava", "ice",
+];
+const BOOLS: [&str; 26] = [
     "autoUpdate", "musicReact", "netAlerts", "sensorDot", "smartCopy", "autoHide", "hideVideo",
     "copyPreview", "clipHistory", "deviceAlerts", "downloadAlerts", "shelf", "visuals",
     "noteHotkey", "vaultSymbols", "dualMonitors", "secondaryAlwaysOpen", "soundFx",
     "gameStealth", "agentPulse", "watchdogAlerts", "chameleonGlass", "persianHotkeys",
-    "liquidGlass", "lyrics",
+    "liquidGlass", "lyrics", "focusDnd",
 ];
 const CALENDARS: [&str; 4] = ["gregorian", "shamsi", "shamsi-fa", "both"];
+const PILL_SIZES: [&str; 3] = ["compact", "standard", "wide"];
+const GLASS_CLARITIES: [&str; 3] = ["oled", "frosted", "clear"];
+const FX_LEVELS: [&str; 3] = ["minimal", "balanced", "cinema"];
 
 fn defaults() -> Map<String, Value> {
     json!({
@@ -33,7 +39,9 @@ fn defaults() -> Map<String, Value> {
         "netAlerts": true, "sensorDot": true, "smartCopy": true, "musicReact": true, "autoUpdate": true,
         "dualMonitors": false, "secondaryAlwaysOpen": true, "monitorName": "", "soundFx": true,
         "gameStealth": true, "agentPulse": true, "watchdogAlerts": true, "chameleonGlass": true, "persianHotkeys": true,
-        "liquidGlass": true, "lyrics": true,
+        "liquidGlass": true, "lyrics": true, "focusDnd": true,
+        "pillSize": "standard", "glassClarity": "frosted", "fxLevel": "balanced",
+        "pinnedTools": ["cmd", "deck", "mixer", "eyedrop", "mirror", "screenshot", "ocr", "clips", "notes", "timer", "inbox", "settings"],
     })
     .as_object()
     .cloned()
@@ -128,6 +136,33 @@ pub fn apply(key: &str, value: &Value) {
         "beamDir" => {
             if let Some(v) = value.as_str().filter(|v| std::path::Path::new(v).is_dir()) {
                 put(key, v.into());
+            }
+        }
+        "pillSize" => {
+            if let Some(v) = value.as_str().filter(|v| PILL_SIZES.contains(v)) {
+                put(key, v.into());
+            }
+        }
+        "glassClarity" => {
+            if let Some(v) = value.as_str().filter(|v| GLASS_CLARITIES.contains(v)) {
+                put(key, v.into());
+            }
+        }
+        "fxLevel" => {
+            if let Some(v) = value.as_str().filter(|v| FX_LEVELS.contains(v)) {
+                put(key, v.into());
+            }
+        }
+        "pinnedTools" => {
+            if let Some(arr) = value.as_array() {
+                let clean: Vec<Value> = arr
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .filter(|s| !s.is_empty() && s.len() <= 24)
+                    .take(24)
+                    .map(|s| Value::String(s.to_string()))
+                    .collect();
+                put(key, Value::Array(clean));
             }
         }
         _ if BOOLS.contains(&key) => put(key, value.as_bool().unwrap_or(false).into()),

@@ -1,0 +1,342 @@
+/* Peeky v11.0 Modular Stylesheet — All 6 Pillars */
+
+/* ------------------------------------------------ 1. STUDIO DENSITY / CLARITY / FX VARIABLES */
+:root {
+  --v11-spring: cubic-bezier(0.22, 1.18, 0.36, 1);
+  --v11-rim-op: 0;
+  --v11-bass: 0;
+}
+
+body.size-compact #island { height: 32px; border-radius: 16px; font-size: 12px; }
+body.size-compact #island .ib { width: 24px; height: 24px; }
+body.size-wide #island { height: 40px; border-radius: 20px; font-size: 13.5px; }
+body.size-wide #island .ib { width: 30px; height: 30px; }
+
+body.clarity-oled #island {
+  background: rgba(2, 3, 6, 0.96);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+body.clarity-clear:not(.bat-idle) #island {
+  background: rgba(14, 18, 28, 0.42);
+  backdrop-filter: blur(22px) saturate(1.85);
+}
+
+body.fx-cinema { --spring: var(--v11-spring); }
+body.fx-minimal * { transition-duration: 0.08s !important; }
+
+/* 18ms tool icon stagger entrance when hovering into tray */
+[data-view="tools"].on .ib:not(.hidden) {
+  animation: v11ToolIn 0.32s var(--spring) both;
+  animation-delay: calc(var(--ti, 0) * 18ms);
+}
+body.fx-minimal [data-view="tools"].on .ib:not(.hidden) { animation: none; }
+@keyframes v11ToolIn {
+  from { opacity: 0; transform: translateY(3px) scale(0.84); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Beat-Reactive Prismatic Rim (disabled on Batman idle to keep cowl 100% transparent) */
+body:not(.bat-idle):not(.fx-minimal) #island::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.25px;
+  background: conic-gradient(from 90deg, var(--lyr1, var(--c1)), var(--lyr2, var(--c2)), var(--lyr3, var(--c3)), var(--lyr1, var(--c1)));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: var(--v11-rim-op, 0);
+  pointer-events: none;
+  transition: opacity 0.14s ease-out;
+}
+body.skin-batman.bat-idle:not(.face-clock) #island::before { opacity: 0 !important; display: none; }
+
+/* ------------------------------------------------ 2. 3 NEW PREMIUM SKINS */
+.sw-obsidian-gold {
+  background: conic-gradient(from 25deg, #1b160d, #f5c56b, #7a581c, #fef0c7, #141009, #f5c56b);
+  box-shadow: inset 0 1px 1.5px rgba(254, 240, 199, 0.75);
+}
+.sw-liquid-frost {
+  background: linear-gradient(135deg, #ffffff 0%, #bae6fd 45%, #7dd3fc 100%);
+  box-shadow: inset 0 1px 2px #fff;
+}
+.sw-gotham-carbon {
+  background: radial-gradient(rgba(148, 163, 184, 0.25) 1px, transparent 1px) 0 0 / 3.5px 3.5px, linear-gradient(145deg, #070b14, #1e293b);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45);
+}
+
+body.skin-obsidian-gold #island {
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(254, 240, 199, 0.34), inset 0 0 0 1px rgba(245, 197, 107, 0.35);
+}
+body.skin-liquid-frost #island {
+  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.26), inset 0 1.2px 0 rgba(255, 255, 255, 0.75), inset 0 0 0 1px rgba(224, 242, 254, 0.58);
+}
+body.skin-gotham-carbon #island {
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(125, 211, 252, 0.25), inset 0 0 0 1px rgba(56, 189, 248, 0.24);
+}
+
+/* ------------------------------------------------ 3. BATMAN GOTHAM TACTICAL v2 */
+#i-face i { overflow: hidden; }
+#i-face i.bat-radar::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+  background: linear-gradient(180deg, transparent 20%, rgba(125, 211, 252, 0.95) 50%, transparent 80%);
+  animation: batEyeScan 0.85s ease-in-out 2;
+  pointer-events: none;
+}
+@keyframes batEyeScan {
+  0% { transform: translateY(-100%); opacity: 0.2; }
+  50% { opacity: 1; }
+  100% { transform: translateY(100%); opacity: 0.2; }
+}
+
+/* Idle status micro-badges (Mic Muted & Caffeine) — hidden in Batman mask-only idle unless face-clock */
+.idle-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-left: 5px;
+  border-radius: 50%;
+  font-size: 9px;
+  flex: none;
+}
+.idle-badge.hidden { display: none; }
+#i-mic-muted { background: rgba(239, 68, 68, 0.24); color: #fca5a5; box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.5); }
+#i-mic-muted svg { width: 10px; height: 10px; }
+#i-caff { background: rgba(245, 158, 11, 0.24); color: #fcd34d; box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.5); }
+#i-caff svg { width: 10px; height: 10px; }
+body.skin-batman.bat-idle:not(.face-clock) .idle-badge { display: none !important; }
+
+/* ------------------------------------------------ 4. OTP 1-CLICK CHIP */
+.otp-chip {
+  flex: none;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 11px;
+  background: rgba(34, 197, 94, 0.24);
+  color: #bbf7d0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.52);
+  cursor: pointer;
+  margin-left: 4px;
+  transition: transform 0.16s var(--spring), background 0.15s;
+}
+.otp-chip:hover { background: #22c55e; color: #052e16; transform: scale(1.06); }
+.otp-chip.hidden { display: none; }
+
+/* ------------------------------------------------ 5. COMMAND BAR (Alt+Space) */
+[data-view="cmd"] {
+  padding: 0 8px 0 11px;
+  gap: 8px;
+  min-width: 390px;
+}
+#cm-in {
+  flex: 1;
+  min-width: 170px;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+}
+#cm-in::placeholder { color: rgba(255, 255, 255, 0.44); }
+.cm-pill {
+  flex: none;
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: rgba(56, 189, 248, 0.22);
+  color: #e0f2fe;
+  font-size: 11.5px;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.45);
+  cursor: pointer;
+  transition: transform 0.16s var(--spring), background 0.15s;
+}
+.cm-pill:hover { background: #38bdf8; color: #041e2e; transform: scale(1.04); }
+.cm-pill.hidden { display: none; }
+
+/* ------------------------------------------------ 6. v11 STACK CARDS (Media Card, Deck, Mixer, Eyedrop, Mirror, Shelf Actions) */
+.v11-card {
+  width: 100%;
+  border-radius: 18px;
+  padding: 11px 12px;
+  background: var(--glass-sheen), rgba(11, 14, 22, 0.86);
+  backdrop-filter: blur(24px) saturate(1.65);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  color: #fff;
+}
+.v11-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.v11-sub { font-size: 10.5px; color: rgba(255, 255, 255, 0.56); font-weight: 500; }
+.v11-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px;
+}
+.v11-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.v11-chip {
+  height: 25px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  transition: transform 0.16s var(--spring), background 0.15s, color 0.15s;
+}
+.v11-chip:hover { background: rgba(255, 255, 255, 0.18); transform: translateY(-1px); }
+.v11-chip.on { background: var(--c1, #38bdf8); color: #05131f; box-shadow: none; }
+
+/* Expanded Media Card */
+.mc-top { display: flex; align-items: center; gap: 11px; }
+.mc-art {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08) center/cover no-repeat;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), 0 0 18px var(--lyr1, rgba(56, 189, 248, 0.35));
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.mc-art svg { width: 22px; height: 22px; opacity: 0.7; }
+.mc-meta { flex: 1; min-width: 0; }
+.mc-title { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-artist { font-size: 11px; color: rgba(255, 255, 255, 0.65); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mc-wave { width: 100%; height: 34px; display: block; border-radius: 8px; background: rgba(255, 255, 255, 0.03); }
+.mc-seek-wrap { position: relative; display: flex; align-items: center; gap: 7px; font-size: 10px; color: rgba(255, 255, 255, 0.65); }
+.mc-track {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  overflow: visible;
+}
+.mc-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--lyr1, #38bdf8), var(--lyr3, #e0f2fe)); width: 0%; pointer-events: none; }
+#mc-hover-t {
+  position: absolute;
+  top: -22px;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #000;
+  color: #fff;
+  font-size: 10px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+.mc-lyr-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 11px;
+  text-align: center;
+}
+.mc-lyr-box .cur { color: #fff; font-weight: 700; font-size: 12px; }
+.mc-lyr-box .adj { color: rgba(255, 255, 255, 0.45); }
+
+/* Range Sliders (Deck Brightness & Mixer) */
+.v11-range {
+  -webkit-appearance: none;
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.18);
+  outline: none;
+  cursor: pointer;
+}
+.v11-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+  transition: transform 0.12s;
+}
+.v11-range::-webkit-slider-thumb:hover { transform: scale(1.2); }
+
+/* Eyedropper Loupe */
+.eye-wrap { display: flex; align-items: center; gap: 12px; }
+#eye-loupe {
+  width: 77px;
+  height: 77px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.32);
+  image-rendering: pixelated;
+  background: #05070c;
+  flex: none;
+}
+.eye-swatches { display: flex; gap: 6px; align-items: center; }
+.eye-sw { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.4); cursor: pointer; }
+
+/* Mirror Peek Webcam */
+.mirror-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.mirror-ring {
+  width: 136px;
+  height: 136px;
+  border-radius: 50%;
+  padding: 3px;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  transition: box-shadow 0.2s, background 0.2s;
+}
+.mirror-ring.lit {
+  background: #fff;
+  box-shadow: 0 0 28px rgba(255, 255, 255, 0.72);
+}
+#mirror-vid {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  transform: scaleX(-1);
+  background: #06080f;
+}
+
+/* File Shelf Action Bar */
+.shelf-acts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}

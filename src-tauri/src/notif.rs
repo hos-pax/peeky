@@ -141,7 +141,8 @@ impl Notifs {
             }
         }
         // old = it was already in the notification center when we started: list it, don't pop it up
-        sys::helper(json!({ "t": "notif", "id": id.to_string(), "aumid": aumid, "app": app, "title": title, "body": body, "icon": icon, "ts": ts, "old": self.first }));
+        let otp = crate::cmd::extract_otp(&title, &body, &app);
+        sys::helper(json!({ "t": "notif", "id": id.to_string(), "aumid": aumid, "app": app, "title": title, "body": body, "icon": icon, "ts": ts, "old": self.first, "otp": otp }));
     }
 
     pub fn dismiss(&self, id: u32) {
