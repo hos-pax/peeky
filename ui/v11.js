@@ -475,12 +475,13 @@ function closeCmdBar() {
   Q.render();
 }
 
+let cmdOpenedAt = 0;
 function openCmdBar() {
   Q.setStack(false);
+  cmdOpenedAt = Date.now();
   st.force = 'cmd';
   st.typing = true;
   st.holdUntil = Date.now() + 2000;
-  B.setTyping(true, true);
   Q.render();
   const inp = $('#cm-in');
   const resEl = $('#cm-res');
@@ -488,9 +489,16 @@ function openCmdBar() {
     inp.value = '';
     if (resEl) resEl.classList.add('hidden');
     v11State.cmLastAction = null;
-    setTimeout(() => inp.focus(), 20);
   }
+  B.setTyping(true, true).then(() => {
+    setTimeout(() => {
+      if (st.force === 'cmd' && inp) inp.focus();
+    }, 60);
+  });
 }
+window.addEventListener('blur', () => {
+  if (st.force === 'cmd' && Date.now() - cmdOpenedAt > 450) closeCmdBar();
+});
 
 async function runCmdAction(raw) {
   const q = raw.trim();
