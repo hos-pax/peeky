@@ -49,7 +49,14 @@ fn set_pill_width(window: tauri::WebviewWindow, w: f64) {
 }
 #[tauri::command]
 fn set_stack_open(window: tauri::WebviewWindow, open: bool) {
+    if !open {
+        hit::EYEDROP_ACTIVE.store(false, SeqCst);
+    }
     hit::set_stack_open(window.label(), open)
+}
+#[tauri::command]
+fn set_eyedrop_active(on: bool) {
+    hit::EYEDROP_ACTIVE.store(on, SeqCst);
 }
 #[tauri::command]
 fn telemetry_get() -> Value {
@@ -638,7 +645,7 @@ fn main() {
     }
     builder
         .invoke_handler(tauri::generate_handler![
-            set_interactive, set_pill_width, set_stack_open, set_typing, lost_click, pill_drag_start, switch_monitor, monitor_state, toggle_dual,
+            set_interactive, set_pill_width, set_stack_open, set_eyedrop_active, set_typing, lost_click, pill_drag_start, switch_monitor, monitor_state, toggle_dual,
             media, seek, set_volume, toggle_mute, set_viz, notif_act, notif_dismiss, notif_clear,
             clips_get, clip_copy, clip_pin, clip_remove, clips_clear, copy_text, persian_fix, persian_rescue_now, persian_probe,
             shelf_get, shelf_add, shelf_add_data, shelf_add_url, shelf_remove, shelf_clear, shelf_reveal, shelf_drag, open_download,

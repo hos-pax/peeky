@@ -191,8 +191,8 @@ function updateTuck() {
 function render() {
   // nothing closes while a file is on its way out, while typing, or right after it was opened from the tray / a shortcut
   const now = Date.now(), away = !st.hover && !st.dragOut && !st.typing && now > st.holdUntil;
-  // vault and active phone beam stay open while user works with another device/window
-  if (st.stackOpen && st.stackKind !== 'vault' && st.stackKind !== 'beam' && away && now - st.leftAt > 650) setStack(false);
+  // vault, active phone beam and live eyedropper stay open while user works with another window or screen area
+  if (st.stackOpen && st.stackKind !== 'vault' && st.stackKind !== 'beam' && st.stackKind !== 'eyedrop' && away && now - st.leftAt > 650) setStack(false);
   if (away && !st.stackOpen && now - st.leftAt > 380 && st.manual !== 'gen') st.manual = null;
   const viz = st.media.playing && musicOn() && st.visuals;
   if (viz !== st.vizOn) { st.vizOn = viz; window.qazi.setViz(viz); }
@@ -215,6 +215,7 @@ function render() {
     if (st.skin === 'batman' && (was === 'idle' || v === 'idle')) {
       if (typeof spawnBatSwarm === 'function') spawnBatSwarm(v !== 'idle');
       if (v !== 'idle' && typeof spawnEdgeSweep === 'function') spawnEdgeSweep(0.85);
+      if (was === 'idle' && v !== 'idle' && window.__v11 && window.__v11.batSonar) window.__v11.batSonar();
     }
     if (v === 'media') syncLyricLine(false);
     if (typeof glPoke === 'function') glPoke(540);
@@ -1520,6 +1521,7 @@ window.qazi.onHelper((m) => {
     views.hud.classList.add('act');
     emote('happy', 1100);
     if (window.__v11 && window.__v11.batRadar) window.__v11.batRadar();
+    if (st.skin === 'batman' && window.__v11 && window.__v11.batSonar) window.__v11.batSonar();
   }
   else if (m.t === 'heavy-done') {
     if (!st.watchdogAlerts || st.game) return;
@@ -2993,7 +2995,7 @@ function drawGlassGL(t, dt) {
   g.clear(g.COLOR_BUFFER_BIT);
   glSmx += (glMouseX - glSmx) * Math.min(1, dt * 12 + 0.14);
   glSmy += (glMouseY - glSmy) * Math.min(1, dt * 12 + 0.14);
-  const targetMode = lookNow === 'liquid' ? 1.0 : 0.0;
+  const targetMode = (lookNow === 'liquid' || lookNow === 'liquid-frost') ? 1.0 : 0.0;
   glMode += (targetMode - glMode) * Math.min(1, dt * 8 + 0.12);
   const pSrc = (THEMES[lookNow] && THEMES[lookNow].pal) ? THEMES[lookNow].pal : ['#38bdf8', '#818cf8', '#e879f9'];
   glPal = [hexToRgb01(pSrc[0]), hexToRgb01(pSrc[1]), hexToRgb01(pSrc[2])];
@@ -4405,7 +4407,7 @@ const applySettings = (s) => {
   document.body.classList.toggle('face-clock', s.face === 'clock');
   for (const sz of ['compact', 'standard', 'wide']) document.body.classList.toggle('size-' + sz, (s.pillSize || 'standard') === sz);
   for (const cl of ['oled', 'frosted', 'clear']) document.body.classList.toggle('clarity-' + cl, (s.glassClarity || 'frosted') === cl);
-  for (const fx of ['minimal', 'balanced', 'cinema']) document.body.classList.toggle('fx-' + fx, (s.fxLevel || 'balanced') === fx);
+  for (const fx of ['minimal', 'balanced', 'cinema']) document.body.classList.toggle('fx-' + fx, (s.fxLevel || 'cinema') === fx);
   applyPal();
   st.smartCopy = s.smartCopy !== false;
   st.react = s.musicReact !== false;
@@ -4786,7 +4788,7 @@ window.__qazi = {
   wakeVisuals, applyPal, applySettings, fmtT, mediaPos, syncLyricLine, frameBody, drawGlassGL,
   getBass: () => bass, getEnergy: () => energy, getLevels: () => levels, getPillBox: () => pillBox,
   getCur: () => cur, getGoo: () => goo, getGooCtx: () => gooG, getFxTopCtx: () => fxTopG,
-  getIdleSettled: () => idleSettled, getSideN: () => sideN,
+  getIdleSettled: () => idleSettled, getSideN: () => sideN, getGlMode: () => glMode,
   fake: (v) => { st.fakeLevels = v; },
 };   // debug & v11 module hooks
 })();

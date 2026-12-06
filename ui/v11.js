@@ -39,13 +39,14 @@ const v11State = {
   eyeTimer: 0,
   eyeFrozen: false,
   eyeLast: null,
+  eyeRefreshHist: null,
   eyeHistory: (() => { try { return JSON.parse(localStorage.getItem('peeky.eyeHist') || '[]'); } catch { return []; } })(),
   mirrorStream: null,
   mirrorLit: false,
   mcShowLyr: false,
   cmTimer: 0,
   cmLastAction: null,
-  pinnedTools: new Set(['cmd', 'deck', 'mixer', 'eyedrop', 'mirror', 'screenshot', 'ocr', 'clips', 'notes', 'timer', 'inbox', 'settings']),
+  pinnedTools: new Set(['cmd', 'deck', 'mixer', 'eyedrop', 'mirror', 'screenshot', 'ocr', 'clips', 'notes', 'mon', 'beam', 'vault', 'watchdog', 'timer', 'inbox', 'settings']),
 };
 
 // ================================================================ PILLAR 1: SDF smin LIQUID MERGE, BATMAN v2 & PRISMATIC RIM
@@ -755,7 +756,6 @@ function stopMirror() {
 }
 window.addEventListener('blur', () => {
   if (st.stackOpen && st.stackKind === 'mirror') stopMirror();
-  if (v11State.eyeTimer) { clearInterval(v11State.eyeTimer); v11State.eyeTimer = 0; }
 });
 
 async function renderMirror() {
@@ -810,12 +810,41 @@ async function renderMirror() {
 // ================================================================ PILLAR 5: OTP HUNTER, EYEDROPPER, SMART COPY v2 & SHELF OPS
 function stopEyedrop() {
   if (v11State.eyeTimer) { clearInterval(v11State.eyeTimer); v11State.eyeTimer = 0; }
+  v11State.eyeRefreshHist = null;
+  B.setEyedropActive(false);
 }
 
 function saveEyeHistory(hex) {
   v11State.eyeHistory = [hex, ...v11State.eyeHistory.filter((h) => h !== hex)].slice(0, 5);
   try { localStorage.setItem('peeky.eyeHist', JSON.stringify(v11State.eyeHistory)); } catch {}
 }
+
+function toggleEyedropFreeze() {
+  v11State.eyeFrozen = !v11State.eyeFrozen;
+  const freezeBtn = $('#eye-freeze');
+  if (freezeBtn) {
+    freezeBtn.classList.toggle('on', v11State.eyeFrozen);
+    freezeBtn.textContent = v11State.eyeFrozen ? 'Resume (Space)' : 'Pause (Space)';
+  }
+  if (v11State.eyeFrozen && v11State.eyeLast) {
+    saveEyeHistory(v11State.eyeLast.hex);
+    if (v11State.eyeRefreshHist) v11State.eyeRefreshHist();
+  }
+  Q.sfx.tick();
+}
+
+window.addEventListener('keydown', (e) => {
+  if (!st.stackOpen || st.stackKind !== 'eyedrop') return;
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.code === 'Space' || e.key === ' ') {
+    e.preventDefault();
+    toggleEyedropFreeze();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    stopEyedrop();
+    Q.setStack(false);
+  }
+});
 
 function renderEyedrop() {
   $('#stack-clear').classList.add('hidden');
@@ -824,7 +853,13 @@ function renderEyedrop() {
   const card = document.createElement('div');
   card.className = 'v11-card';
   card.innerHTML = `
-    <div class="v11-head"><span>Screen Eyedropper (11×11 Loupe)</span><button class="v11-chip" id="eye-freeze">Pause (Space)</button></div>
+    <div class="v11-head">
+      <span>Screen Eyedropper (11×11 Loupe)</span>
+      <div class="v11-chips">
+        <button class="v11-chip" id="eye-freeze">Pause (Space)</button>
+        <button class="v11-chip" id="eye-close" title="Close (Esc)">✕</button>
+      </div>
+    </div>
     <div class="eye-wrap">
       <canvas id="eye-loupe" width="11" height="11"></canvas>
       <div style="flex:1;display:flex;flex-direction:column;gap:6px">
@@ -837,6 +872,7 @@ function renderEyedrop() {
   const cv = $('#eye-loupe');
   const g = cv.getContext('2d');
   const freezeBtn = $('#eye-freeze');
+  const closeBtn = $('#eye-close');
   const valsBox = $('#eye-vals');
   const histBox = $('#eye-hist');
 
@@ -851,6 +887,7 @@ function renderEyedrop() {
       histBox.appendChild(s);
     }
   };
+  v11State.eyeRefreshHist = drawHist;
   drawHist();
 
   const paintSample = (d) => {
@@ -884,16 +921,10 @@ function renderEyedrop() {
     }
   };
 
-  freezeBtn.addEventListener('click', () => {
-    v11State.eyeFrozen = !v11State.eyeFrozen;
-    freezeBtn.classList.toggle('on', v11State.eyeFrozen);
-    freezeBtn.textContent = v11State.eyeFrozen ? 'Resume' : 'Pause';
-    if (v11State.eyeFrozen && v11State.eyeLast) {
-      saveEyeHistory(v11State.eyeLast.hex);
-      drawHist();
-    }
-  });
+  freezeBtn.addEventListener('click', toggleEyedropFreeze);
+  closeBtn.addEventListener('click', () => { stopEyedrop(); Q.setStack(false); });
 
+  B.setEyedropActive(true);
   v11State.eyeTimer = setInterval(async () => {
     if (!st.stackOpen || st.stackKind !== 'eyedrop') { stopEyedrop(); return; }
     if (v11State.eyeFrozen) return;
@@ -1038,7 +1069,7 @@ window.__v11 = {
     pane.appendChild(wrap);
   },
   onNotif(n) {
-    if (st.skin === 'batman') triggerBatRadar();
+    if (st.skin === 'batman') { triggerBatRadar(); triggerBatSonar(); }
   },
   onShowNotif(n) {
     if (!otpBtn) return;
@@ -1052,6 +1083,8 @@ window.__v11 = {
   },
   onHotkey(what) {
     if (what === 'cmd-bar') openCmdBar();
+    else if (what === 'eyedrop-freeze') { if (st.stackOpen && st.stackKind === 'eyedrop') toggleEyedropFreeze(); }
+    else if (what === 'eyedrop-close') { if (st.stackOpen && st.stackKind === 'eyedrop') { stopEyedrop(); Q.setStack(false); } }
   },
   onBtBatt(list) {
     if (!Array.isArray(list)) return;
@@ -1089,7 +1122,7 @@ window.__v11 = {
     drawBatSonarFrame(t);
     drawMirrorWaveform();
     // Beat-Reactive Prismatic Rim
-    const fx = st.settings?.fxLevel || 'balanced';
+    const fx = st.settings?.fxLevel || 'cinema';
     const rim = (info.playing && fx !== 'minimal' && !(st.skin === 'batman' && !st.hover && Q.getCur() === 'idle'))
       ? Math.min(0.85, (info.bass || 0) * (fx === 'cinema' ? 1.15 : 0.72) + (info.energy || 0) * 0.25)
       : 0;

@@ -53,8 +53,8 @@ fn defaults() -> Map<String, Value> {
         ("focusDnd", json!(true)),
         ("pillSize", json!("standard")),
         ("glassClarity", json!("frosted")),
-        ("fxLevel", json!("balanced")),
-        ("pinnedTools", json!(["cmd", "deck", "mixer", "eyedrop", "mirror", "screenshot", "ocr", "clips", "notes", "timer", "inbox", "settings"])),
+        ("fxLevel", json!("cinema")),
+        ("pinnedTools", json!(["cmd", "deck", "mixer", "eyedrop", "mirror", "screenshot", "ocr", "clips", "notes", "mon", "beam", "vault", "watchdog", "timer", "inbox", "settings"])),
     ] {
         m.insert(k.into(), v);
     }

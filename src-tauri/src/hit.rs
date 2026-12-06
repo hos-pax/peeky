@@ -1250,50 +1250,65 @@ pub fn start_wheel_hook() {
 
 /// Low-level ephemeral keyboard watcher for smart mistype detection & single-key F8 rescue (never logs or stores keys).
 unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code >= 0 && PERSIAN_HOTKEY_WANTED.load(SeqCst) {
+    if code >= 0 {
         let msg_id = wparam.0 as u32;
-        if msg_id == WM_KEYDOWN || msg_id == WM_SYSKEYDOWN {
+        let eye_on = EYEDROP_ACTIVE.load(SeqCst);
+        let persian_on = PERSIAN_HOTKEY_WANTED.load(SeqCst);
+        if (eye_on || persian_on) && (msg_id == WM_KEYDOWN || msg_id == WM_SYSKEYDOWN) {
             let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
             let injected = (kb.flags.0 & LLKHF_INJECTED.0) != 0 || kb.dwExtraInfo == persian::PEEKY_SYNTH_TAG;
-            if !injected && !persian::is_paused() {
-                let vk = kb.vkCode;
-                let shift = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
-                let ctrl = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
-                let alt = (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0;
-                let win = (((GetAsyncKeyState(VK_LWIN.0 as i32) as u16) | (GetAsyncKeyState(VK_RWIN.0 as i32) as u16)) & 0x8000) != 0;
-                let mods = ctrl || alt || win;
-                let is_pure_mod = matches!(
-                    vk as u16,
-                    v if v == VK_SHIFT.0
-                        || v == VK_LSHIFT.0
-                        || v == VK_RSHIFT.0
-                        || v == VK_CONTROL.0
-                        || v == VK_LCONTROL.0
-                        || v == VK_RCONTROL.0
-                        || v == VK_MENU.0
-                        || v == VK_LMENU.0
-                        || v == VK_RMENU.0
-                        || v == VK_LWIN.0
-                        || v == VK_RWIN.0
-                        || v == VK_CAPITAL.0
-                );
-
-                // F8 is completely untouched normally; only consumed during the ~5s mistype alert window
-                if !mods && vk == VK_F8.0 as u32 && persian::claim_rescue_window() {
+            let ctrl = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
+            let alt = (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0;
+            let win = (((GetAsyncKeyState(VK_LWIN.0 as i32) as u16) | (GetAsyncKeyState(VK_RWIN.0 as i32) as u16)) & 0x8000) != 0;
+            let mods = ctrl || alt || win;
+            if eye_on && msg_id == WM_KEYDOWN && !injected && !mods {
+                if kb.vkCode == VK_SPACE.0 as u32 {
+                    sys::emit_to("main", "hotkey", "eyedrop-freeze");
                     return LRESULT(1);
                 }
-                if !is_pure_mod {
-                    let caps = (GetKeyState(VK_CAPITAL.0 as i32) as u16 & 0x0001) != 0;
-                    persian::push_key_event(persian::KeyMsg::Key {
-                        vk,
-                        scan: kb.scanCode,
-                        shift,
-                        caps,
-                        mods,
-                    });
+                if kb.vkCode == VK_ESCAPE.0 as u32 {
+                    EYEDROP_ACTIVE.store(false, SeqCst);
+                    sys::emit_to("main", "hotkey", "eyedrop-close");
+                    return LRESULT(1);
                 }
-            } else if (kb.flags.0 & LLKHF_INJECTED.0) != 0 && kb.dwExtraInfo != persian::PEEKY_SYNTH_TAG {
-                persian::on_caret_interrupt();
+            }
+            if persian_on {
+                if !injected && !persian::is_paused() {
+                    let vk = kb.vkCode;
+                    let shift = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
+                    let is_pure_mod = matches!(
+                        vk as u16,
+                        v if v == VK_SHIFT.0
+                            || v == VK_LSHIFT.0
+                            || v == VK_RSHIFT.0
+                            || v == VK_CONTROL.0
+                            || v == VK_LCONTROL.0
+                            || v == VK_RCONTROL.0
+                            || v == VK_MENU.0
+                            || v == VK_LMENU.0
+                            || v == VK_RMENU.0
+                            || v == VK_LWIN.0
+                            || v == VK_RWIN.0
+                            || v == VK_CAPITAL.0
+                    );
+
+                    // F8 is completely untouched normally; only consumed during the ~5s mistype alert window
+                    if !mods && vk == VK_F8.0 as u32 && persian::claim_rescue_window() {
+                        return LRESULT(1);
+                    }
+                    if !is_pure_mod {
+                        let caps = (GetKeyState(VK_CAPITAL.0 as i32) as u16 & 0x0001) != 0;
+                        persian::push_key_event(persian::KeyMsg::Key {
+                            vk,
+                            scan: kb.scanCode,
+                            shift,
+                            caps,
+                            mods,
+                        });
+                    }
+                } else if (kb.flags.0 & LLKHF_INJECTED.0) != 0 && kb.dwExtraInfo != persian::PEEKY_SYNTH_TAG {
+                    persian::on_caret_interrupt();
+                }
             }
         }
     }
@@ -1303,6 +1318,7 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
 /// Global shortcuts: Ctrl+Alt+N note, Ctrl+Alt+T OCR, Ctrl+Alt+G game HUD + passive smart mistype watcher.
 pub static HOTKEY_WANTED: AtomicBool = AtomicBool::new(true);
 pub static PERSIAN_HOTKEY_WANTED: AtomicBool = AtomicBool::new(true);
+pub static EYEDROP_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub fn start_hotkey() {
     persian::ensure_watcher_started();
     std::thread::spawn(|| unsafe {

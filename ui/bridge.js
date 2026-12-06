@@ -22,6 +22,7 @@ window.qazi = {
   setInteractive: (v) => quiet(invoke('set_interactive', { on: !!v })),
   setPillWidth: (w) => quiet(invoke('set_pill_width', { w: Number(w) || 0 })),
   setStackOpen: (open) => quiet(invoke('set_stack_open', { open: !!open })),
+  setEyedropActive: (on) => quiet(invoke('set_eyedrop_active', { on: !!on })),
   setTyping: (v, restore) => invoke('set_typing', { on: !!v, restore: !!restore }).catch(() => ({})),
   lostClick: (info) => quiet(invoke('lost_click', { info: String(info) })),
   pillDragStart: () => quiet(invoke('pill_drag_start')),
