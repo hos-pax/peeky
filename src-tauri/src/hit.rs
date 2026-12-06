@@ -616,19 +616,19 @@ pub fn set_typing(label: &str, on: bool, restore: bool) -> serde_json::Value {
         })
     };
     if let Some((h, interactive, typing, prev_raw, changed)) = info {
-        unsafe {
-            if typing {
-                apply_style(h, interactive, true);
-                if sys::debug_dir().is_none() {
+        if sys::debug_dir().is_none() {
+            unsafe {
+                if typing {
+                    apply_style(h, interactive, true);
                     sys::allow_foreground();
                     let _ = SetForegroundWindow(h);
                     let _ = BringWindowToTop(h);
-                }
-            } else if changed {
-                apply_style(h, interactive, false);
-                let prev = HWND(prev_raw as *mut _);
-                if restore && !prev.0.is_null() && IsWindow(Some(prev)).as_bool() && sys::root_of(GetForegroundWindow()) == h {
-                    let _ = SetForegroundWindow(prev);
+                } else if changed {
+                    apply_style(h, interactive, false);
+                    let prev = HWND(prev_raw as *mut _);
+                    if restore && !prev.0.is_null() && IsWindow(Some(prev)).as_bool() && sys::root_of(GetForegroundWindow()) == h {
+                        let _ = SetForegroundWindow(prev);
+                    }
                 }
             }
         }

@@ -38,8 +38,9 @@ fn rgb_to_oklch(r8: u8, g8: u8, b8: u8) -> String {
 pub fn sample_cursor() -> Value {
     unsafe {
         let mut pt = POINT::default();
-        if GetCursorPos(&mut pt).is_err() {
-            return json!({ "ok": false, "why": "GetCursorPos" });
+        let fallback_pos = GetCursorPos(&mut pt).is_err();
+        if fallback_pos {
+            pt = POINT { x: 120, y: 120 };
         }
         const N: i32 = 11;
         const HALF: i32 = 5;
@@ -98,6 +99,7 @@ pub fn sample_cursor() -> Value {
 
         json!({
             "ok": true,
+            "fallbackPos": fallback_pos,
             "x": pt.x,
             "y": pt.y,
             "r": r,
