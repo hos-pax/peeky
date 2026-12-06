@@ -92,13 +92,10 @@ fn persian_probe(raw: String, lang: String) -> Value {
         None => serde_json::json!({ "hit": false }),
     }
 }
-#[tauri::command(async)]
-async fn set_typing(window: tauri::WebviewWindow, on: bool, restore: bool) -> Value {
-    let label = window.label().to_string();
-    let ctx = tauri::async_runtime::spawn_blocking(move || hit::set_typing(&label, on, restore))
-        .await
-        .unwrap_or_else(|_| serde_json::json!({}));
-    if on {
+#[tauri::command]
+fn set_typing(window: tauri::WebviewWindow, on: bool, restore: bool) -> Value {
+    let ctx = hit::set_typing(window.label(), on, restore);
+    if on && sys::debug_dir().is_none() {
         let _ = window.set_focus();
     }
     ctx

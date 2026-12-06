@@ -619,7 +619,11 @@ pub fn set_typing(label: &str, on: bool, restore: bool) -> serde_json::Value {
         unsafe {
             if typing {
                 apply_style(h, interactive, true);
-                sys::force_foreground(h);
+                if sys::debug_dir().is_none() {
+                    sys::allow_foreground();
+                    let _ = SetForegroundWindow(h);
+                    let _ = BringWindowToTop(h);
+                }
             } else if changed {
                 apply_style(h, interactive, false);
                 let prev = HWND(prev_raw as *mut _);

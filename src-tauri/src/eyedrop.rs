@@ -39,15 +39,27 @@ pub fn sample_cursor() -> Value {
     unsafe {
         let mut pt = POINT::default();
         if GetCursorPos(&mut pt).is_err() {
-            return json!({ "ok": false });
+            return json!({ "ok": false, "why": "GetCursorPos" });
         }
         const N: i32 = 11;
         const HALF: i32 = 5;
         let screen = GetDC(None);
         if screen.0.is_null() {
-            return json!({ "ok": false });
+            return json!({ "ok": false, "why": "GetDC" });
         }
         let mem = CreateCompatibleDC(Some(screen));
+        if mem.0.is_null() {
+            let _ = ReleaseDC(None, screen);
+            return json!({ "ok": false, "why": "CreateCompatibleDC" });
+        }
+        let bmp = CreateCompatibleBitmap(screen, N, N);
+        if bmp.0.is_null() {
+            let _ = DeleteDC(mem);
+            let _ = ReleaseDC(None, screen);
+            return json!({ "ok": false, "why": "CreateCompatibleBitmap" });
+        }
+        let old = SelectObject(mem, HGDIOBJ(bmp.0));
+        let ok = BitBlt(mem, 0, 0, N, N, Some(screen), pt.x - HALF, pt.y - HALF, SRCCOPY).is_ok();
         let mut bi = BITMAPINFO::default();
         bi.bmiHeader = BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -58,21 +70,18 @@ pub fn sample_cursor() -> Value {
             biCompression: BI_RGB.0,
             ..Default::default()
         };
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        let Ok(bmp) = CreateDIBSection(Some(mem), &bi, DIB_RGB_COLORS, &mut bits, None, 0) else {
-            let _ = DeleteDC(mem);
-            ReleaseDC(None, screen);
-            return json!({ "ok": false });
+        let mut px = vec![0u8; (N * N * 4) as usize];
+        let got = if ok {
+            GetDIBits(mem, bmp, 0, N as u32, Some(px.as_mut_ptr() as *mut c_void), &mut bi, DIB_RGB_COLORS)
+        } else {
+            0
         };
-        let old = SelectObject(mem, HGDIOBJ(bmp.0));
-        let ok = BitBlt(mem, 0, 0, N, N, Some(screen), pt.x - HALF, pt.y - HALF, SRCCOPY | CAPTUREBLT).is_ok();
-        let px = std::slice::from_raw_parts(bits as *const u8, (N * N * 4) as usize).to_vec();
         SelectObject(mem, old);
         let _ = DeleteObject(HGDIOBJ(bmp.0));
         let _ = DeleteDC(mem);
-        ReleaseDC(None, screen);
-        if !ok {
-            return json!({ "ok": false });
+        let _ = ReleaseDC(None, screen);
+        if !ok || got <= 0 {
+            return json!({ "ok": false, "why": if !ok { "BitBlt" } else { "GetDIBits" } });
         }
 
         let mut grid = Vec::with_capacity((N * N * 3) as usize);
