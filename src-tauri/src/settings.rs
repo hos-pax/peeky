@@ -27,25 +27,38 @@ const GLASS_CLARITIES: [&str; 3] = ["oled", "frosted", "clear"];
 const FX_LEVELS: [&str; 3] = ["minimal", "balanced", "cinema"];
 
 fn defaults() -> Map<String, Value> {
-    json!({
+    let mut m = json!({
         "autoHide": true, "dndHint": false, "toured": false, "calendar": "gregorian", "hideVideo": true,
         "copyPreview": true, "clipHistory": true, "deviceAlerts": true, "downloadAlerts": true, "shelf": true, "visuals": true,
-        "notifSeconds": 4,          // how long a notification stays on the pill
-        "face": "eyes",             // what the resting pill shows: "eyes" or "clock"
-        "noteHotkey": true,         // Ctrl+Alt+N opens the quick note from anywhere
+        "notifSeconds": 4,
+        "face": "eyes",
+        "noteHotkey": true,
         "vaultLength": 18, "vaultSymbols": true, "lastUser": "", "beamDir": "",
-        "skin": "black",            // the resting pill: plain black or one of the animated skins
-        "musicTheme": "sky",        // what plays behind the track: "sky" (colours of the cover) or a skin
+        "skin": "black",
+        "musicTheme": "sky",
         "netAlerts": true, "sensorDot": true, "smartCopy": true, "musicReact": true, "autoUpdate": true,
-        "dualMonitors": false, "secondaryAlwaysOpen": true, "monitorName": "", "soundFx": true,
-        "gameStealth": true, "agentPulse": true, "watchdogAlerts": true, "chameleonGlass": true, "persianHotkeys": true,
-        "liquidGlass": true, "lyrics": true, "focusDnd": true,
-        "pillSize": "standard", "glassClarity": "frosted", "fxLevel": "balanced",
-        "pinnedTools": ["cmd", "deck", "mixer", "eyedrop", "mirror", "screenshot", "ocr", "clips", "notes", "timer", "inbox", "settings"],
+        "dualMonitors": false, "secondaryAlwaysOpen": true, "monitorName": "", "soundFx": true
     })
     .as_object()
     .cloned()
-    .unwrap_or_default()
+    .unwrap_or_default();
+    for (k, v) in [
+        ("gameStealth", json!(true)),
+        ("agentPulse", json!(true)),
+        ("watchdogAlerts", json!(true)),
+        ("chameleonGlass", json!(true)),
+        ("persianHotkeys", json!(true)),
+        ("liquidGlass", json!(true)),
+        ("lyrics", json!(true)),
+        ("focusDnd", json!(true)),
+        ("pillSize", json!("standard")),
+        ("glassClarity", json!("frosted")),
+        ("fxLevel", json!("balanced")),
+        ("pinnedTools", json!(["cmd", "deck", "mixer", "eyedrop", "mirror", "screenshot", "ocr", "clips", "notes", "timer", "inbox", "settings"])),
+    ] {
+        m.insert(k.into(), v);
+    }
+    m
 }
 fn file() -> std::path::PathBuf {
     sys::data_dir().join("settings.json")
