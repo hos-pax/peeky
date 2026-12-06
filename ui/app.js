@@ -121,7 +121,7 @@ const rmMq = window.matchMedia && window.matchMedia('(prefers-reduced-motion: re
 let prefersReducedMotion = !!(rmMq && rmMq.matches);
 if (rmMq && rmMq.addEventListener) rmMq.addEventListener('change', (e) => { prefersReducedMotion = e.matches; });
 
-const pillBox = { left: 308, top: 8, width: 84, height: 36, right: 392, bottom: 44, cx: 350, cy: 26 };
+const pillBox = { left: 448, top: 8, width: 84, height: 36, right: 532, bottom: 44, cx: 490, cy: 26 };
 function refreshPillBox() {
   const r = island.getBoundingClientRect();
   if (r.width > 0) {
@@ -183,7 +183,10 @@ function updateTuck() {
     glow.classList.toggle('off', tucked);
     if (tucked && st.hover) { st.hover = false; island.classList.remove('hover'); syncMouse(); }
     if (tucked) window.qazi.setPillWidth(0);
-    if (!tucked) { evalHover(st.cx, st.cy); wakeVisuals(); }
+    if (!tucked) {
+      evalHover(st.cx, st.cy); wakeVisuals();
+      if (st.skin === 'batman' && window.__v11 && window.__v11.batSurge) window.__v11.batSurge();
+    }
   }
   const lyrBtn = $('#b-lyr');
   if (lyrBtn) lyrBtn.classList.toggle('active', !!(st.stackOpen && st.stackKind === 'lyrics'));
@@ -202,7 +205,6 @@ function render() {
   island.classList.toggle('dropping', dragging());
   if (dragging() && cur === 'idle') emote('gulp', 450);
   if (st.tucked) {
-    document.body.classList.remove('tools-dock-on');
     island.classList.remove('lyric-mode', 'lyr-glide');
     lastMediaW = 0;
     if (island.dataset.w !== 'tuck') { island.dataset.w = 'tuck'; island.style.width = '56px'; window.qazi.setPillWidth(0); }
@@ -226,14 +228,12 @@ function render() {
     if (typeof glPoke === 'function') glPoke(540);
   }
   document.body.classList.toggle('bat-idle', st.skin === 'batman' && cur === 'idle' && !st.tucked);
-  const isToolsDock = cur === 'tools' && !st.tucked;
-  document.body.classList.toggle('tools-dock-on', isToolsDock);
   const isLyrMode = cur === 'media' && !st.tucked && !!$('.meta')?.classList.contains('has-lyric');
   island.classList.toggle('lyric-mode', isLyrMode);
 
   let w;
   if (isLyrMode && prevCur === 'media') {
-    const rawW = clamp(Math.ceil(views.media.offsetWidth) + 12, 180, 660);
+    const rawW = clamp(Math.ceil(views.media.offsetWidth) + 12, 180, 740);
     if (lastMediaW > 0 && Math.abs(rawW - lastMediaW) < 14) {
       w = lastMediaW;
     } else {
@@ -246,13 +246,13 @@ function render() {
     }
     lastMediaW = w;
   } else {
-    w = clamp(Math.ceil(views[cur].offsetWidth), 70, 680);
+    w = clamp(Math.ceil(views[cur].offsetWidth), 70, 940);
     if (cur !== 'media') lastMediaW = 0;
   }
 
   const isCompact = document.body.classList.contains('size-compact');
   const isWide = document.body.classList.contains('size-wide');
-  const targetH = isToolsDock ? (isCompact ? 60 : isWide ? 70 : 66) : (isCompact ? 32 : isWide ? 40 : 36);
+  const targetH = isCompact ? 32 : isWide ? 40 : 36;
   const targetTop = st.skin === 'batman' ? 15 : 8;
   pillBox.top = targetTop; pillBox.height = targetH; pillBox.bottom = targetTop + targetH; pillBox.cy = targetTop + targetH * 0.5;
 
@@ -260,7 +260,7 @@ function render() {
     island.dataset.w = w;
     island.style.width = w + 'px';
     glow.style.width = w + 50 + 'px'; glow.style.marginLeft = -(w + 50) / 2 + 'px';
-    const vw = window.innerWidth || 700;
+    const vw = window.innerWidth || 980;
     pillBox.width = w; pillBox.left = (vw - w) * 0.5; pillBox.right = pillBox.left + w; pillBox.cx = vw * 0.5;
     window.qazi.setPillWidth(w);
     wakeVisuals();
@@ -344,7 +344,7 @@ function evalHover(x, y) {
   if (x === undefined) return;
   if (st.tucked) {     // stay click-through; hovering the peeking Batman eyes (y<=24) or bezel (y<=4) brings the whole menu out
     const edgeH = (st.skin === 'batman' && !st.full && !st.game) ? 24 : 4;
-    const inZone = Math.abs(x - (window.innerWidth || 700) / 2) < 62 && y <= edgeH;
+    const inZone = Math.abs(x - (window.innerWidth || 980) / 2) < 62 && y <= edgeH;
     if (!inZone) st.peekSince = 0; else if (!st.peekSince) st.peekSince = Date.now();
     return;
   }
@@ -364,7 +364,10 @@ function hoverNow() {
   st.hover = inside;
   island.classList.toggle('hover', inside && !st.stackOpen && !st.typing);
   syncMouse();
-  if (inside) { st.enteredAt = Date.now(); wakeVisuals(); } else st.leftAt = Date.now();
+  if (inside) {
+    st.enteredAt = Date.now(); wakeVisuals();
+    if (st.skin === 'batman' && cur === 'idle' && !st.tucked && window.__v11 && window.__v11.batGlint) window.__v11.batGlint();
+  } else st.leftAt = Date.now();
   return true;
 }
 
@@ -472,7 +475,7 @@ const inUse = () => !st.tucked && (st.stackOpen || st.typing || !!st.manual || (
 function placeSide() {
   const w = island.clientWidth;
   side.style.left = `calc(50% + ${w / 2 + 8}px)`;
-  side.style.maxWidth = Math.max(30, 350 - w / 2 - 14) + 'px';
+  side.style.maxWidth = Math.max(30, 490 - w / 2 - 14) + 'px';
 }
 function sideShow(n) {
   sideN = n;
@@ -1725,7 +1728,7 @@ function sampleLevels(t, playing) {
 }
 
 // ------------------------------------------------------------ the night sky: gradient, drifting lights, twinkling stars
-const SKY_W = 700, SKY_H = 36;
+const SKY_W = 980, SKY_H = 36;
 const sky = $('#sky'), skyG = sky.getContext('2d');
 function sizeSky() {
   const dpr = window.devicePixelRatio || 1;
@@ -1902,27 +1905,27 @@ const PAINT = {
     }
     drawStars(g, t, dt, x0, x1, W, A * 0.55, 3);
   },
-  // Bold Gotham Batcomputer Tactical HUD (Open State): sculpted glowing Bat-Emblem + corner reticle + rain + sonar beam
+  // Matte Stealth Obsidian Batcomputer HUD (Open State): subtle embossed bat silhouette + neutral graphite armor
   batman(g, t, dt, x0, x1, W, A) {
     const gr = g.createLinearGradient(x0, 0, x0 + W, SKY_H);
-    gr.addColorStop(0, '#020409');
-    gr.addColorStop(0.24, '#0c172b');
-    gr.addColorStop(0.5, '#152544');
-    gr.addColorStop(0.76, '#081020');
-    gr.addColorStop(1, '#020409');
+    gr.addColorStop(0, '#020305');
+    gr.addColorStop(0.24, '#07090f');
+    gr.addColorStop(0.5, '#0e131e');
+    gr.addColorStop(0.76, '#06080d');
+    gr.addColorStop(1, '#020305');
     g.globalAlpha = A;
     g.fillStyle = gr;
     g.fillRect(x0, 0, W, SKY_H);
 
-    // Subtle carbon-mesh armor texture
-    g.fillStyle = 'rgba(147, 197, 253, 0.08)';
+    // Subtle matte carbon micro-dots
+    g.fillStyle = 'rgba(203, 213, 225, 0.05)';
     for (let y = 3; y < SKY_H; y += 5) {
-      for (let x = x0 + ((y % 10 === 3) ? 3 : 6); x < x0 + W; x += 7) g.fillRect(x, y, 1.4, 1.4);
+      for (let x = x0 + ((y % 10 === 3) ? 3 : 6); x < x0 + W; x += 7) g.fillRect(x, y, 1.3, 1.3);
     }
 
-    // Bold sculpted Bat-Emblem in background center pulsing with bass & audio energy
+    // Sleek stealth embossed Bat-Emblem in center background
     if (W > 130) {
-      const cx = x0 + W * 0.5, cy = SKY_H * 0.52, s = Math.min(1.42, W / 205) * (1 + bass * 0.08);
+      const cx = x0 + W * 0.5, cy = SKY_H * 0.52, s = Math.min(1.26, W / 230) * (1 + bass * 0.07);
       g.save();
       g.translate(cx, cy);
       g.scale(s, s);
@@ -1939,52 +1942,37 @@ const PAINT = {
       g.bezierCurveTo(-18, -11, -10, -6, -5, -6);
       g.lineTo(-3, -12);
       g.closePath();
-      const logoAlpha = 0.22 + bass * 0.14 + energy * 0.08;
-      g.fillStyle = `rgba(191, 219, 254, ${clamp(logoAlpha, 0.22, 0.40).toFixed(3)})`;
-      g.shadowColor = 'rgba(56, 189, 248, 0.55)';
-      g.shadowBlur = 9;
+      const logoAlpha = 0.14 + bass * 0.14 + energy * 0.06;
+      g.fillStyle = `rgba(226, 232, 240, ${clamp(logoAlpha, 0.14, 0.30).toFixed(3)})`;
       g.fill();
-      g.shadowBlur = 0;
-      g.strokeStyle = `rgba(125, 211, 252, ${clamp(0.34 + bass * 0.28, 0.34, 0.65).toFixed(3)})`;
-      g.lineWidth = 0.9;
+      g.strokeStyle = `rgba(148, 163, 184, ${clamp(0.18 + bass * 0.20, 0.18, 0.42).toFixed(3)})`;
+      g.lineWidth = 0.8;
       g.stroke();
       g.restore();
     }
 
-    // Tactical Batcomputer corner reticle brackets on open bar margins
-    if (W > 160) {
-      g.strokeStyle = `rgba(125, 211, 252, ${(0.28 + bass * 0.22).toFixed(3)})`;
-      g.lineWidth = 1.1;
-      g.beginPath();
-      g.moveTo(x0 + 10, 11); g.lineTo(x0 + 10, 5); g.lineTo(x0 + 18, 5);
-      g.moveTo(x0 + W - 18, 5); g.lineTo(x0 + W - 10, 5); g.lineTo(x0 + W - 10, 11);
-      g.moveTo(x0 + 10, SKY_H - 11); g.lineTo(x0 + 10, SKY_H - 5); g.lineTo(x0 + 18, SKY_H - 5);
-      g.moveTo(x0 + W - 18, SKY_H - 5); g.lineTo(x0 + W - 10, SKY_H - 5); g.lineTo(x0 + W - 10, SKY_H - 11);
-      g.stroke();
-    }
-
-    // Dual-layer diagonal animated Gotham rain streaks across open bar
-    const rainSpd = 0.062 + (energy * 0.055);
-    const colsCount = Math.max(14, Math.floor(W / 14));
-    g.strokeStyle = 'rgba(203, 213, 225, 0.19)';
-    g.lineWidth = 0.95;
+    // Fine Gotham night rain
+    const rainSpd = 0.058 + (energy * 0.05);
+    const colsCount = Math.max(14, Math.floor(W / 16));
+    g.strokeStyle = 'rgba(203, 213, 225, 0.14)';
+    g.lineWidth = 0.9;
     g.beginPath();
     for (let i = 0; i < colsCount; i++) {
       const seed = (i * 0.6180339) % 1;
       const py = (((t * rainSpd * (0.85 + seed * 0.45) + i * 19) % (SKY_H + 14)) - 10);
       const px = x0 + 8 + seed * (W - 16);
       g.moveTo(px, py);
-      g.lineTo(px - 3.4, py + 8.5);
+      g.lineTo(px - 3.2, py + 8);
     }
     g.stroke();
 
-    // Moving tactical radar sweep highlight
-    const sweepX = x0 + ((Math.sin(t * 0.00075) * 0.5 + 0.5) * W);
-    const sheen = g.createRadialGradient(sweepX, 8, 2, sweepX, 16, Math.max(58, W * 0.30));
-    const glowAmt = 0.12 + bass * 0.22 + energy * 0.14;
-    sheen.addColorStop(0, `rgba(224, 242, 254, ${clamp(glowAmt, 0.12, 0.40).toFixed(3)})`);
-    sheen.addColorStop(0.5, `rgba(56, 189, 248, ${(glowAmt * 0.42).toFixed(3)})`);
-    sheen.addColorStop(1, 'rgba(6, 9, 14, 0)');
+    // Subtle moonlight sweep beam
+    const sweepX = x0 + ((Math.sin(t * 0.0007) * 0.5 + 0.5) * W);
+    const sheen = g.createRadialGradient(sweepX, 8, 2, sweepX, 16, Math.max(54, W * 0.28));
+    const glowAmt = 0.08 + bass * 0.16 + energy * 0.10;
+    sheen.addColorStop(0, `rgba(226, 232, 240, ${clamp(glowAmt, 0.08, 0.26).toFixed(3)})`);
+    sheen.addColorStop(0.5, `rgba(148, 163, 184, ${(glowAmt * 0.35).toFixed(3)})`);
+    sheen.addColorStop(1, 'rgba(3, 4, 7, 0)');
     g.fillStyle = sheen;
     g.fillRect(x0, 0, W, SKY_H);
   },
@@ -2301,7 +2289,7 @@ function drawLook(t, dt, live) {
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
 }
 const barsC = $('#bars'), barsG = barsC.getContext('2d');
-const fxTop = $('#fx-top'), fxTopG = fxTop.getContext('2d'), FX_W = 700, FX_H = 170;
+const fxTop = $('#fx-top'), fxTopG = fxTop.getContext('2d'), FX_W = 980, FX_H = 170;
 function sizeFxTop() {
   const dpr = window.devicePixelRatio || 1;
   fxTop.width = Math.round(FX_W * dpr); fxTop.height = Math.round(FX_H * dpr);
@@ -4432,9 +4420,11 @@ const blink = () => emote('blink', 120);
     else if (r < 0.34) blink();
     else if (r < 0.48) { blink(); setTimeout(() => { blink(); pillHop(); }, 230); }
     else if (st.skin === 'batman') {
-      if (r < 0.72) { emote('radar', 1350); face.style.setProperty('--lx', '-2.2px'); setTimeout(() => { if (face.className === 'radar') face.style.setProperty('--lx', '2.2px'); }, 450); pillGleam(false); }
-      else if (r < 0.88) emote('squint', 1200);
-      else { emote('look-l', 450); setTimeout(() => emote('look-r', 450), 490); }
+      if (r < 0.58) { emote('detective', 1500); face.style.setProperty('--lx', '-2.2px'); setTimeout(() => { if (face.className === 'detective') face.style.setProperty('--lx', '2.2px'); }, 450); window.__v11?.batRadar?.(); }
+      else if (r < 0.72) { window.__v11?.batGlint?.(); }
+      else if (r < 0.84) { emote('hunt', 1350); }
+      else if (r < 0.92) { emote('look-l', 450); setTimeout(() => emote('look-r', 450), 490); }
+      else { window.__v11?.batSurge?.(); }
     }
     else if (r < 0.62) { emote('curious', 1500); }
     else if (r < 0.74) { emote('radar', 1350); face.style.setProperty('--lx', '-2.8px'); setTimeout(() => { if (face.className === 'radar') face.style.setProperty('--lx', '2.8px'); }, 450); pillGleam(false); }

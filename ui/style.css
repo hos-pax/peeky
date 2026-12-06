@@ -158,8 +158,8 @@ body.bright-under #island {
   transition: width .54s var(--lyr-width-curve), margin-left .54s var(--lyr-width-curve);
 }
 
-/* the music night sky (gradient + lights + stars match full 700px window width, zero edge clipping) */
-#sky { position: absolute; top: 0; left: 50%; width: 700px; height: 100%; margin-left: -350px; pointer-events: none; z-index: 1; }
+/* the music night sky (gradient + lights + stars match full 980px window width, zero edge clipping) */
+#sky { position: absolute; top: 0; left: 50%; width: 980px; height: var(--h); margin-left: -490px; pointer-events: none; z-index: 1; }
 
 /* track position: a 2px hairline; near the bottom edge it grows into a scrubber (when the player allows seeking) */
 #seek { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; display: none; }
@@ -628,7 +628,7 @@ body.bright-under #island {
 #hd-more:empty { display: none; }
 
 /* ------------------------------------------------ venom: goo around the pill, slanted eyes */
-#goo { position: absolute; top: 0; left: 50%; width: 700px; height: 96px; margin-left: -350px; pointer-events: none; filter: url(#goo-f); opacity: 0; transition: opacity .3s; }
+#goo { position: absolute; top: 0; left: 50%; width: 980px; height: 96px; margin-left: -490px; pointer-events: none; filter: url(#goo-f); opacity: 0; transition: opacity .3s; }
 body.venom #island { box-shadow: none; }
 body.venom #i-face { gap: 6px; }
 body.venom #i-face i { width: 12px; height: 10px; border-radius: 0; clip-path: polygon(0 0, 100% 50%, 82% 100%, 12% 78%); }
@@ -639,8 +639,8 @@ body.venom #i-face.happy i, body.venom #i-face.sleepy i { border: 0; background:
 .sws button { width: 17px; height: 17px; }
 
 /* ------------------------------------------------ scenes: cloud (white by day: dark text), aurora, ocean, fire */
-#fx { position: absolute; top: 0; left: 50%; width: 700px; height: 110px; margin-left: -350px; pointer-events: none; z-index: 1; }
-#fx-top { position: absolute; top: 0; left: 50%; width: 700px; height: 170px; margin-left: -350px; pointer-events: none; z-index: 6; }
+#fx { position: absolute; top: 0; left: 50%; width: 980px; height: 110px; margin-left: -490px; pointer-events: none; z-index: 1; }
+#fx-top { position: absolute; top: 0; left: 50%; width: 980px; height: 170px; margin-left: -490px; pointer-events: none; z-index: 6; }
 body.cloud #island { box-shadow: none; }
 body.daylight #island .view { color: #18222f; text-shadow: none; }
 body.daylight #island .dim, body.daylight #island #m-artist, body.daylight #island #h-text { color: rgba(24, 34, 47, .62); }
@@ -889,24 +889,19 @@ body.skin-neon #island { box-shadow: 0 4px 18px rgba(0, 0, 0, .4), 0 0 14px rgba
 body.skin-batman #fx { z-index: 1; }
 body.skin-batman #island {
   top: 15px; z-index: 2;
-  border-radius: 10px 10px 21px 21px;
+  border-radius: 10px 10px 18px 18px;
   background:
-    radial-gradient(rgba(148, 163, 184, .12) 1px, transparent 1px) 0 0 / 5px 5px,
-    linear-gradient(178deg, rgba(16, 25, 44, .97) 0%, rgba(6, 10, 19, .99) 52%, rgba(2, 4, 8, 1) 100%);
+    radial-gradient(rgba(148, 163, 184, .09) 1px, transparent 1px) 0 0 / 5px 5px,
+    linear-gradient(178deg, rgba(11, 14, 21, .97) 0%, rgba(5, 7, 11, .99) 55%, rgba(2, 3, 5, 1) 100%);
   box-shadow:
-    0 12px 34px rgba(0, 0, 0, .92),
-    0 0 18px rgba(56, 189, 248, .12),
-    inset 0 1.6px 0 rgba(186, 230, 253, .48),
+    0 12px 32px rgba(0, 0, 0, .92),
+    inset 0 1.4px 0 rgba(203, 213, 225, .24),
     inset 0 -1.5px 0 rgba(0, 0, 0, .98),
-    inset 2px 0 7px rgba(56, 189, 248, .32),
-    inset -2px 0 7px rgba(56, 189, 248, .32),
-    inset 0 0 0 1px rgba(125, 211, 252, .34);
+    inset 0 0 0 1px rgba(148, 163, 184, .22);
 }
 body.skin-batman:not(.bat-idle) #island::after {
-  background:
-    linear-gradient(90deg, rgba(125, 211, 252, .55) 0 14px, transparent 14px calc(100% - 14px), rgba(125, 211, 252, .55) calc(100% - 14px)) 0 0 / 100% 1.5px no-repeat,
-    radial-gradient(135px 38px at var(--mx, 50%) var(--my, 0%), rgba(224, 242, 254, .34), rgba(56, 189, 248, .14) 52%, transparent 74%);
-  opacity: .88;
+  background: radial-gradient(135px 38px at var(--mx, 50%) var(--my, 0%), rgba(226, 232, 240, .20), rgba(148, 163, 184, .06) 52%, transparent 74%);
+  opacity: .75;
 }
 body.skin-batman.bat-idle:not(.face-clock) #island,
 body.skin-batman #island.tucked:not(.full):not(.game),
@@ -917,8 +912,8 @@ body.skin-batman #island.tucked.hover:not(.full):not(.game) {
   overflow: visible;
 }
 body.skin-batman.bat-idle.face-clock #island {
-  background: linear-gradient(178deg, rgba(14, 22, 38, .95) 0%, rgba(4, 7, 14, .98) 100%) !important;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, .82), inset 0 1.4px 0 rgba(186, 230, 253, .36), inset 0 0 0 1px rgba(125, 211, 252, .32) !important;
+  background: linear-gradient(178deg, rgba(11, 14, 21, .95) 0%, rgba(3, 4, 7, .98) 100%) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .86), inset 0 1.2px 0 rgba(203, 213, 225, .22), inset 0 0 0 1px rgba(148, 163, 184, .22) !important;
   overflow: visible;
 }
 body.skin-batman.bat-idle:not(.face-clock) #island::after,
@@ -927,9 +922,9 @@ body.skin-batman.bat-idle #sky { opacity: 0 !important; }
 body.skin-batman [data-view="idle"] { min-width: 96px; padding: 0 13px; justify-content: center; overflow: visible; }
 body.skin-batman #glow { top: 14px; }
 body.skin-batman.bat-idle #glow { opacity: 0 !important; display: none; }
-body.skin-batman #stack { top: 76px; z-index: 3; }
+body.skin-batman #stack { top: 72px; z-index: 3; }
 body.skin-batman #side { top: 20px; }
-/* Closed / Tucked Stealth Peek: sleek armored brow + intense predator eyes cleanly anchored at top edge */
+/* Closed / Tucked Stealth Peek: clean dark matte cowl + piercing predator glare ONLY from eyes */
 body.skin-batman #island.tucked:not(.full):not(.game),
 body.skin-batman #island.tucked.hover:not(.full):not(.game) {
   transform: translateX(-50%) translateY(-46px);
@@ -937,9 +932,7 @@ body.skin-batman #island.tucked.hover:not(.full):not(.game) {
   transition: transform .22s var(--spring);
 }
 body.skin-batman #island.tucked:not(.full):not(.game) #i-cowl {
-  filter:
-    drop-shadow(0 6px 14px rgba(0, 0, 0, .96))
-    drop-shadow(0 0 12px rgba(56, 189, 248, .36));
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, .90));
 }
 body.skin-batman #island.tucked:not(.full):not(.game) [data-view="idle"] {
   opacity: 1 !important; transform: translateX(-50%) scale(1) !important; filter: none !important;
@@ -950,74 +943,99 @@ body.skin-batman #island.tucked:not(.full):not(.game) #i-time,
 body.skin-batman #island.tucked:not(.full):not(.game) #i-shelf,
 body.skin-batman #island.tucked:not(.full):not(.game)::before,
 body.skin-batman #island.tucked:not(.full):not(.game)::after { opacity: 0 !important; }
-body.skin-batman #island.tucked:not(.full):not(.game) #i-face { display: inline-flex !important; }
+body.skin-batman #island.tucked:not(.full):not(.game) #i-face {
+  display: inline-flex !important;
+  filter:
+    drop-shadow(0 0 2.5px #ffffff)
+    drop-shadow(0 0 8px rgba(224, 242, 254, 1))
+    drop-shadow(0 0 18px rgba(125, 211, 252, .94));
+}
 body.skin-batman #island.tucked:not(.full):not(.game) #i-face i {
-  transform: translate(calc(var(--lx, 0px) * .20), calc(var(--ly, 0px) * .16)) scale(1.06, .88);
+  transform: translate(calc(var(--lx, 0px) * .20), calc(var(--ly, 0px) * .16)) scale(1.08, .82);
 }
 body.skin-batman #island.tucked.full,
 body.skin-batman #island.tucked.game { transform: translateX(-50%) translateY(-76px); box-shadow: none; }
 
-/* Half-Open / Idle Bold Tactile 3D Cowl */
+/* Half-Open / Idle Clean Matte Obsidian Cowl (ZERO outer mask glow) */
 body.skin-batman #i-cowl {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
-  width: 72px; height: 76px; margin-top: 2px; flex: none;
-  filter:
-    drop-shadow(0 7px 15px rgba(0, 0, 0, .94))
-    drop-shadow(0 0 1.2px rgba(186, 230, 253, .58))
-    drop-shadow(0 0 11px rgba(56, 189, 248, .30));
+  width: 70px; height: 74px; margin-top: 2px; flex: none;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, .90));
   transform-origin: 50% 42%;
   animation: batCowlBreathe 3.6s ease-in-out infinite alternate;
   transition: scale .22s var(--spring), translate .22s var(--spring), filter .22s ease;
 }
 body.skin-batman #island.hover #i-cowl {
-  scale: 1.075;
+  scale: 1.07;
   translate: 0 2px;
-  filter:
-    drop-shadow(0 9px 18px rgba(0, 0, 0, .96))
-    drop-shadow(0 0 1.6px rgba(224, 242, 254, .82))
-    drop-shadow(0 0 16px rgba(56, 189, 248, .66));
+  filter: drop-shadow(0 8px 15px rgba(0, 0, 0, .95));
 }
 body.skin-batman #bat-cowl {
   display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; user-select: none;
-  filter: contrast(1.16) saturate(1.15);
+  filter: contrast(1.12);
 }
 @keyframes batCowlBreathe {
   0% { transform: perspective(240px) rotateX(var(--bat-rx, 0deg)) rotateY(var(--bat-ry, 0deg)) scale(1) translateY(0); }
-  100% { transform: perspective(240px) rotateX(var(--bat-rx, 0deg)) rotateY(var(--bat-ry, 0deg)) scale(1.02) translateY(-.6px); }
+  100% { transform: perspective(240px) rotateX(var(--bat-rx, 0deg)) rotateY(var(--bat-ry, 0deg)) scale(1.018) translateY(-.5px); }
 }
 
+/* ALL Optical Bloom & Luminous Glow Concentrated Purely on Batman's Eyes */
 body.skin-batman #i-face {
   position: absolute; left: 0; top: 75.8%; width: 100%; height: 0; padding: 0; margin: 0; gap: 0; overflow: visible;
   transform: rotate(var(--erot));
   filter:
-    drop-shadow(0 0 2.2px #ffffff)
-    drop-shadow(0 0 5.5px rgba(224, 242, 254, .98))
-    drop-shadow(0 0 13px rgba(56, 189, 248, .78));
+    drop-shadow(0 0 2.5px #ffffff)
+    drop-shadow(0 0 7px rgba(224, 242, 254, 1))
+    drop-shadow(0 0 16px rgba(125, 211, 252, .88))
+    drop-shadow(0 0 28px rgba(56, 189, 248, .50));
+  animation: batEyeBreath 3.6s ease-in-out infinite alternate;
 }
 body.skin-batman #island.hover #i-face {
   filter:
-    drop-shadow(0 0 2.8px #ffffff)
-    drop-shadow(0 0 7.5px rgba(224, 242, 254, 1))
-    drop-shadow(0 0 17px rgba(56, 189, 248, .92));
+    drop-shadow(0 0 3px #ffffff)
+    drop-shadow(0 0 9px #ffffff)
+    drop-shadow(0 0 20px rgba(125, 211, 252, .98))
+    drop-shadow(0 0 34px rgba(56, 189, 248, .72));
+}
+@keyframes batEyeBreath {
+  0% { opacity: .94; }
+  100% { opacity: 1; }
 }
 body.skin-batman #i-face i,
 body.skin-batman #i-face.radar i,
+body.skin-batman #i-face.detective i,
+body.skin-batman #i-face.hunt i,
 body.skin-batman #i-face.hot i,
 body.skin-batman #i-face.agent i,
 body.skin-batman #i-face.dizzy i,
 body.skin-batman #i-face.happy i {
   position: absolute; top: 0; width: 21px; height: 8px; margin: -4px 0 0 -10.5px; border: 0; border-radius: 0;
   clip-path: polygon(0% 4%, 100% 56%, 86% 100%, 14% 72%);
-  background: linear-gradient(180deg, #ffffff 0%, #e0f2fe 65%, #93c5fd 100%);
-  box-shadow: none; animation: none;
+  background: linear-gradient(180deg, #ffffff 0%, #f0f9ff 62%, #bae6fd 100%);
+  box-shadow: none; animation: none; overflow: hidden;
   transform: translate(calc(var(--lx, 0px) * .22), calc(var(--ly, 0px) * .20)) scaleY(var(--es, 1));
 }
 body.skin-batman #i-face i:first-child { left: 28.2%; }
 body.skin-batman #i-face i:last-child,
 body.skin-batman #i-face.happy i:last-child { left: 71.5%; clip-path: polygon(0% 56%, 100% 4%, 86% 72%, 14% 100%); }
-body.skin-batman #island.hover #i-face i { transform: translate(calc(var(--lx, 0px) * .22), calc(var(--ly, 0px) * .20)) scale(1.06, .84); }
-body.skin-batman #i-face.hot i { background: linear-gradient(180deg, #fef08a 0%, #fb923c 80%, #ef4444 100%); }
-body.skin-batman #i-face.agent i { background: linear-gradient(180deg, #ffffff 0%, #e0f2fe 60%, #93c5fd 100%); }
+body.skin-batman #island.hover #i-face i { transform: translate(calc(var(--lx, 0px) * .22), calc(var(--ly, 0px) * .20)) scale(1.08, .80); }
+body.skin-batman #i-face.hot {
+  filter:
+    drop-shadow(0 0 2.5px #fff7ed)
+    drop-shadow(0 0 8px #fb923c)
+    drop-shadow(0 0 18px rgba(239, 68, 68, .95)) !important;
+}
+body.skin-batman #i-face.hot i { background: linear-gradient(180deg, #fff7ed 0%, #fb923c 58%, #ef4444 100%); }
+body.skin-batman #i-face.detective,
+body.skin-batman #i-face.agent {
+  filter:
+    drop-shadow(0 0 2.8px #ffffff)
+    drop-shadow(0 0 9px #7dd3fc)
+    drop-shadow(0 0 22px rgba(56, 189, 248, .98)) !important;
+}
+body.skin-batman #i-face.detective i,
+body.skin-batman #i-face.agent i { background: linear-gradient(180deg, #ffffff 0%, #7dd3fc 52%, #38bdf8 100%); }
+body.skin-batman #i-face.hunt i { transform: translate(calc(var(--lx, 0px) * .22), calc(var(--ly, 0px) * .20)) scale(1.10, .74); }
 body.skin-batman #i-face.blink i, body.skin-batman #i-face.wink i:last-child { transform: translate(calc(var(--lx, 0px) * .22), calc(var(--ly, 0px) * .20)) scaleY(.12); }
 body.skin-batman #i-face.squint i, body.skin-batman #i-face.wind i { transform: translate(calc(var(--lx, 0px) * .22), calc(var(--ly, 0px) * .20)) scale(1.03, .60); }
 body.skin-batman #i-face.wide i, body.skin-batman #i-face.shock i, body.skin-batman #i-face.gulp i { transform: translate(calc(var(--lx, 0px) * .22), calc(var(--ly, 0px) * .20)) scale(1.06, 1.12); }

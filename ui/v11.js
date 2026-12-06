@@ -127,6 +127,25 @@ function drawSideLiquidBridge() {
   g.restore();
 }
 
+function triggerBatGlint() {
+  if (!face) return;
+  const eyes = face.querySelectorAll('i');
+  eyes.forEach((el) => {
+    el.classList.remove('bat-glint');
+    void el.offsetWidth;
+    el.classList.add('bat-glint');
+    setTimeout(() => el.classList.remove('bat-glint'), 620);
+  });
+}
+
+function triggerBatSurge() {
+  if (!face) return;
+  face.classList.remove('bat-surge');
+  void face.offsetWidth;
+  face.classList.add('bat-surge');
+  setTimeout(() => face.classList.remove('bat-surge'), 700);
+}
+
 function triggerBatRadar() {
   if (!face) return;
   const eyes = face.querySelectorAll('i');
@@ -159,7 +178,7 @@ function drawBatSonarFrame(t) {
   if (!fxG) return;
   const p = elapsed / 680;
   const pb = Q.getPillBox();
-  const cx = pb.cx || 350;
+  const cx = pb.cx || 490;
   const cy = pb.cy || 26;
   fxG.save();
   for (let ring = 0; ring < 2; ring++) {
@@ -181,8 +200,10 @@ if (cowlEl) {
   cowlEl.addEventListener('click', (e) => {
     if (st.skin === 'batman' && !st.tucked) {
       e.stopPropagation();
-      triggerBatSonar();
+      triggerBatGlint();
       triggerBatRadar();
+      triggerBatSurge();
+      triggerBatSonar();
       Q.sfx.tick();
     }
   });
@@ -1033,6 +1054,8 @@ window.__v11 = {
   runCmdAction,
   batRadar: triggerBatRadar,
   batSonar: triggerBatSonar,
+  batGlint: triggerBatGlint,
+  batSurge: triggerBatSurge,
   applyPinnedTools,
   onSettings(s) {
     if (Array.isArray(s.pinnedTools)) {
