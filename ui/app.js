@@ -452,6 +452,8 @@ function startMarquee(box, brisk) {
   if (!box || st.tucked || !box.isConnected || _.prefersReducedMotion) return 0;
   const vw = box.closest('.view');
   if (vw && !vw.classList.contains('on')) return 0;
+  const stk = box.closest('#stack');
+  if (stk && (!st.stackOpen || !stk.classList.contains('open'))) return 0;
   const inner = box.firstElementChild;
   if (!inner || box.scrollWidth - box.clientWidth < 6) return 0;
   box.classList.add('mq-on');
@@ -740,8 +742,8 @@ function renderStack() {
 let freshT = 0;
 function setStack(open, kind) {
   kind = kind || st.stackKind;
-  if (st.stackOpen === open && (!open || kind === st.stackKind)) return;
   if (!open || kind !== st.stackKind) stopStackMarquees();
+  if (st.stackOpen === open && (!open || kind === st.stackKind)) return;
   if (st.stackOpen && st.stackKind === 'vault') Q.releaseKeys(true);      // leaving the passwords: the keyboard goes back
   if (open && kind === 'vault') { st.vaultQ = ''; st.vaultSel = 0; stackHead.dataset.kind = ''; }
   if (st.stackOpen && st.stackKind === 'beam' && !(open && kind === 'beam')) if (Q.beamClose) Q.beamClose();
