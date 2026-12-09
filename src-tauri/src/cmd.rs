@@ -54,27 +54,51 @@ pub fn extract_otp(title: &str, body: &str, app: &str) -> Option<String> {
         let start = i;
         let mut raw = String::new();
         let mut j = i;
-        let mut saw_dash = false;
+        let mut sep: Option<char> = None;
         while j < n {
             if chars[j].is_ascii_digit() {
                 raw.push(chars[j]);
                 j += 1;
-            } else if chars[j] == '-' && !saw_dash && j + 1 < n && chars[j + 1].is_ascii_digit() && raw.len() <= 4 {
-                saw_dash = true;
+            } else if chars[j] == '-'
+                && sep.is_none()
+                && j + 1 < n
+                && chars[j + 1].is_ascii_digit()
+                && (2..=4).contains(&raw.len())
+            {
+                sep = Some('-');
+                j += 1;
+            } else if chars[j] == ' '
+                && sep.is_none()
+                && raw.len() == 3
+                && j + 1 < n
+                && chars[j + 1].is_ascii_digit()
+                && (j + 4 >= n || !chars[j + 4].is_ascii_digit())
+                && (j + 2 < n && chars[j + 2].is_ascii_digit() && j + 3 < n && chars[j + 3].is_ascii_digit())
+            {
+                sep = Some(' ');
                 j += 1;
             } else {
                 break;
             }
         }
+        // Reject multi-segment hyphenated values like dates (2026-12-09) or phone numbers (0912-345-6789)
+        if sep == Some('-') && j < n && chars[j] == '-' && j + 1 < n && chars[j + 1].is_ascii_digit() {
+            while j < n && (chars[j].is_ascii_digit() || chars[j] == '-') {
+                j += 1;
+            }
+            i = j.max(start + 1);
+            continue;
+        }
         let next = if j < n { Some(chars[j]) } else { None };
         let after_slice: String = chars[j..n.min(j + 16)].iter().collect();
-        let after_trim = after_slice.trim_start();
-        let is_currency = after_trim.starts_with("تومان")
-            || after_trim.starts_with("ریال")
-            || after_trim.starts_with("rial")
-            || after_trim.starts_with("usd")
-            || after_trim.starts_with('$')
-            || after_trim.starts_with('%');
+        let after_low = after_slice.trim_start().to_ascii_lowercase();
+        let is_currency = after_low.starts_with("تومان")
+            || after_low.starts_with("ریال")
+            || after_low.starts_with("rial")
+            || after_low.starts_with("usd")
+            || after_low.starts_with("eur")
+            || after_low.starts_with('$')
+            || after_low.starts_with('%');
 
         let bad_right = next.is_some_and(|c| c.is_alphabetic() || c == '.');
         let bad_phone = raw.starts_with("09") && raw.len() >= 10;

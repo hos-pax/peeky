@@ -178,7 +178,9 @@ fn url_encode(s: &str) -> String {
 fn http_get_json(url: &str) -> Option<Value> {
     sys::com_init();
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = std::env::temp_dir().join(format!("peeky_lyr_{}_{}.json", std::process::id(), seq));
+    let tmp_dir = sys::temp_dir();
+    let _ = fs::create_dir_all(&tmp_dir);
+    let tmp = tmp_dir.join(format!("peeky_lyr_{}_{}.json", std::process::id(), seq));
     let _ = fs::remove_file(&tmp);
     let ok = unsafe {
         URLDownloadToFileW(
@@ -782,15 +784,29 @@ pub fn refresh_with_duration(title: &str, artist: &str, key: &str, dur_ms: u64) 
     }
 }
 
+static PENDING_DUR: OnceLock<Mutex<HashMap<String, (String, String, u64)>>> = OnceLock::new();
+fn pending_dur_map() -> &'static Mutex<HashMap<String, (String, String, u64)>> {
+    PENDING_DUR.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+struct InFlightGuard(String);
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        let mut set = flight_set().lock().unwrap_or_else(|e| e.into_inner());
+        set.remove(&self.0);
+    }
+}
+
 /// Fetches lyrics for the active track on a background thread (hitting disk cache first, always active).
 pub fn fetch_async(title: &str, artist: &str, key: &str, dur_ms: u64, force: bool) {
     if key.is_empty() || title.trim().is_empty() {
         return;
     }
 
-    let existing_offset = read_cache(key).map(|c| c.offset_ms).unwrap_or(0);
+    let existing_cache = read_cache(key);
+    let existing_offset = existing_cache.as_ref().map(|c| c.offset_ms).unwrap_or(0);
     if !force {
-        if let Some(mut cached) = read_cache(key) {
+        if let Some(mut cached) = existing_cache {
             // Upgrade cached plain-only entries automatically to proportional timed lines
             if cached.synced.is_empty() && !cached.plain.trim().is_empty() && !cached.instrumental {
                 let timed = build_smart_timed_lines(&cached.plain, dur_ms);
@@ -825,6 +841,10 @@ pub fn fetch_async(title: &str, artist: &str, key: &str, dur_ms: u64, force: boo
     {
         let mut set = flight_set().lock().unwrap_or_else(|e| e.into_inner());
         if set.contains(key) {
+            if force && dur_ms >= 15_000 {
+                let mut pm = pending_dur_map().lock().unwrap_or_else(|e| e.into_inner());
+                pm.insert(key.to_string(), (title.to_string(), artist.to_string(), dur_ms));
+            }
             return;
         }
         set.insert(key.to_string());
@@ -849,6 +869,7 @@ pub fn fetch_async(title: &str, artist: &str, key: &str, dur_ms: u64, force: boo
     }));
 
     std::thread::spawn(move || {
+        let _guard = InFlightGuard(key_s.clone());
         let result = lookup_remote(&key_s, &title_s, &artist_s, dur_ms, existing_offset);
         let entry = result.unwrap_or_else(|| {
             let (t, a) = normalize_meta(&title_s, &artist_s);
@@ -874,8 +895,11 @@ pub fn fetch_async(title: &str, artist: &str, key: &str, dur_ms: u64, force: boo
         };
         emit_lyrics(&entry, status);
 
-        let mut set = flight_set().lock().unwrap_or_else(|e| e.into_inner());
-        set.remove(&key_s);
+        drop(_guard);
+        let pending = pending_dur_map().lock().unwrap_or_else(|e| e.into_inner()).remove(&key_s);
+        if let Some((pt, pa, pd)) = pending {
+            fetch_async(&pt, &pa, &key_s, pd, true);
+        }
     });
 }
 

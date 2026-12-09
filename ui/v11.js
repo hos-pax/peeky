@@ -10,7 +10,7 @@ const $ = (s) => document.querySelector(s);
 const { st, timer, island, side, stackHead, stackList, face } = Q;
 
 const ALL_PINNABLE_TOOLS = [
-  ['cmd', 'Command Bar (Alt+Space)'],
+  ['cmd', 'Command Bar (Ctrl+Alt+Space)'],
   ['deck', 'Quick Control Deck'],
   ['mixer', 'Per-App Audio Mixer'],
   ['eyedrop', 'Screen Eyedropper'],
@@ -35,13 +35,22 @@ const v11State = {
   lowBattAlerted: new Set(),
   batSonarAt: 0,
   batSonarCleared: true,
+  batGlintTimer: 0,
+  batSurgeTimer: 0,
+  batRadarTimer: 0,
   sdfDrawn: false,
+  sideWasOn: false,
+  sideAnimUntil: 0,
+  lastRimOp: '',
+  lastMcSyncAt: 0,
   eyeTimer: 0,
+  eyeInFlight: false,
   eyeFrozen: false,
   eyeLast: null,
   eyeRefreshHist: null,
   eyeHistory: (() => { try { return JSON.parse(localStorage.getItem('peeky.eyeHist') || '[]'); } catch { return []; } })(),
   mirrorStream: null,
+  mirrorReq: 0,
   mirrorLit: false,
   mcShowLyr: false,
   cmTimer: 0,
@@ -129,32 +138,35 @@ function drawSideLiquidBridge() {
 
 function triggerBatGlint() {
   if (!face) return;
+  clearTimeout(v11State.batGlintTimer);
   const eyes = face.querySelectorAll('i');
   eyes.forEach((el) => {
     el.classList.remove('bat-glint');
     void el.offsetWidth;
     el.classList.add('bat-glint');
-    setTimeout(() => el.classList.remove('bat-glint'), 620);
   });
+  v11State.batGlintTimer = setTimeout(() => eyes.forEach((el) => el.classList.remove('bat-glint')), 620);
 }
 
 function triggerBatSurge() {
   if (!face) return;
+  clearTimeout(v11State.batSurgeTimer);
   face.classList.remove('bat-surge');
   void face.offsetWidth;
   face.classList.add('bat-surge');
-  setTimeout(() => face.classList.remove('bat-surge'), 700);
+  v11State.batSurgeTimer = setTimeout(() => face.classList.remove('bat-surge'), 700);
 }
 
 function triggerBatRadar() {
   if (!face) return;
+  clearTimeout(v11State.batRadarTimer);
   const eyes = face.querySelectorAll('i');
   eyes.forEach((el) => {
     el.classList.remove('bat-radar');
     void el.offsetWidth;
     el.classList.add('bat-radar');
-    setTimeout(() => el.classList.remove('bat-radar'), 1750);
   });
+  v11State.batRadarTimer = setTimeout(() => eyes.forEach((el) => el.classList.remove('bat-radar')), 1750);
 }
 
 function triggerBatSonar() {
@@ -215,7 +227,15 @@ function drawMirrorWaveform() {
   if (!cv || !st.stackOpen || st.stackKind !== 'media-card') return;
   const g = cv.getContext('2d');
   if (!g) return;
-  const w = cv.width, h = cv.height;
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(200, Math.round(cv.clientWidth || 356));
+  const h = 34;
+  const bwTarget = Math.round(w * dpr), bhTarget = Math.round(h * dpr);
+  if (cv.width !== bwTarget || cv.height !== bhTarget) {
+    cv.width = bwTarget;
+    cv.height = bhTarget;
+  }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
   const lv = Q.getLevels();
   const n = Math.min(24, lv.length || 24);
@@ -282,10 +302,12 @@ function renderMediaCard() {
   seekWrap.className = 'mc-seek-wrap';
   const curPos = Q.mediaPos ? Q.mediaPos() : (m.pos || 0);
   const tCur = document.createElement('span');
+  tCur.id = 'mc-tcur';
   tCur.textContent = Q.fmtT ? Q.fmtT(curPos) : '0:00';
   const track = document.createElement('div');
   track.className = 'mc-track';
   const fill = document.createElement('div');
+  fill.id = 'mc-fill';
   fill.className = 'mc-fill';
   const dur = Math.max(1, Number(m.dur) || 0);
   fill.style.width = m.dur ? `${Math.min(100, (curPos / dur) * 100).toFixed(1)}%` : '0%';
@@ -348,6 +370,7 @@ function renderMediaCard() {
     const lyr = st.lyrics || {};
     const lines = Array.isArray(lyr.synced) ? lyr.synced : [];
     const lbox = document.createElement('div');
+    lbox.id = 'mc-lyr';
     lbox.className = 'mc-lyr-box';
     lbox.dir = 'auto';
     if (!lines.length) {
@@ -431,6 +454,7 @@ async function renderMixer() {
     else ic.innerHTML = Q.svg('speaker');
 
     const nm = document.createElement('span');
+    nm.dir = 'auto';
     nm.style.cssText = 'width:82px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:600';
     nm.textContent = app.name;
     nm.title = app.name;
@@ -495,6 +519,7 @@ function closeCmdBar() {
     B.setTyping(false, true);
   }
   Q.render();
+  if (Q.syncMouse) Q.syncMouse(true);
 }
 
 let cmdOpenedAt = 0;
@@ -505,6 +530,7 @@ function openCmdBar() {
   st.typing = true;
   st.holdUntil = Date.now() + 2000;
   Q.render();
+  if (Q.syncMouse) Q.syncMouse(true);
   const inp = $('#cm-in');
   const resEl = $('#cm-res');
   if (inp) {
@@ -585,14 +611,23 @@ const cmClose = $('#cm-close');
 if (cmClose) cmClose.addEventListener('click', closeCmdBar);
 if (cmRes) cmRes.addEventListener('click', () => { if (cmIn) runCmdAction(cmIn.value); });
 if (cmIn) {
-  cmIn.addEventListener('keydown', (e) => {
+  cmIn.addEventListener('keydown', async (e) => {
     if (e.key === 'Escape') { e.preventDefault(); closeCmdBar(); }
-    else if (e.key === 'Enter') { e.preventDefault(); runCmdAction(cmIn.value); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      const ran = await runCmdAction(cmIn.value);
+      if (!ran && cmIn.value.trim()) {
+        cmRes.textContent = 'دستور نامعتبر';
+        cmRes.classList.remove('hidden');
+        Q.render();
+      }
+    }
   });
   cmIn.addEventListener('input', () => {
     clearTimeout(v11State.cmTimer);
+    v11State.cmLastAction = null;
     const val = cmIn.value.trim();
-    if (!val) { cmRes.classList.add('hidden'); v11State.cmLastAction = null; return; }
+    if (!val) { cmRes.classList.add('hidden'); return; }
 
     const low = val.toLowerCase();
     const quickHints = { deck: 'Open Quick Deck', mixer: 'Per-App Audio Mixer', pick: 'Screen Eyedropper', mirror: 'Webcam Mirror', mute: 'Toggle Mic Mute', desk: 'Toggle Desktop Icons', clean: 'Clean Temp Files' };
@@ -679,6 +714,7 @@ async function renderDeck() {
       const row = document.createElement('div');
       row.className = 'v11-row';
       const lbl = document.createElement('span');
+      lbl.dir = 'auto';
       lbl.style.cssText = 'width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:600';
       lbl.textContent = d.name;
       const rng = document.createElement('input');
@@ -720,7 +756,7 @@ async function renderDeck() {
     b.addEventListener('click', async () => {
       const r = await B.deckCaffeineSet(mins);
       updateCaffBadge(r);
-      Q.renderStack();
+      if (st.stackOpen && st.stackKind === 'deck') Q.renderStack();
     });
     cChips.appendChild(b);
   }
@@ -741,15 +777,15 @@ async function renderDeck() {
     mkToggle(v11State.micMuted ? 'Mic: Muted' : 'Mic: Live', v11State.micMuted, async () => {
       const r = await B.deckMicToggle();
       updateMicBadge(r.muted);
-      Q.renderStack();
+      if (st.stackOpen && st.stackKind === 'deck') Q.renderStack();
     }),
     mkToggle(desk?.hidden ? 'Desktop: Hidden' : 'Clean Desktop', !!desk?.hidden, async () => {
       await B.deckDesktopToggle();
-      Q.renderStack();
+      if (st.stackOpen && st.stackKind === 'deck') Q.renderStack();
     }),
-    mkToggle('Mirror Peek', false, () => Q.setStack(true, 'mirror')),
-    mkToggle('Eyedropper', false, () => Q.setStack(true, 'eyedrop')),
-    mkToggle('App Mixer', false, () => Q.setStack(true, 'mixer')),
+    mkToggle('Mirror Peek', false, () => { st.holdUntil = Date.now() + 12000; Q.setStack(true, 'mirror'); }),
+    mkToggle('Eyedropper', false, () => { st.holdUntil = Date.now() + 12000; Q.setStack(true, 'eyedrop'); }),
+    mkToggle('App Mixer', false, () => { st.holdUntil = Date.now() + 9000; Q.setStack(true, 'mixer'); }),
   );
   card.appendChild(sysRow);
 
@@ -770,18 +806,25 @@ async function renderDeck() {
 }
 
 function stopMirror() {
+  v11State.mirrorReq++;
   if (v11State.mirrorStream) {
     try { v11State.mirrorStream.getTracks().forEach((tr) => tr.stop()); } catch {}
     v11State.mirrorStream = null;
   }
 }
 window.addEventListener('blur', () => {
-  if (st.stackOpen && st.stackKind === 'mirror') stopMirror();
+  if (st.stackOpen && st.stackKind === 'mirror') {
+    stopMirror();
+    st.holdUntil = 0;
+    st.manual = null;
+    Q.setStack(false);
+  }
 });
 
 async function renderMirror() {
   $('#stack-clear').classList.add('hidden');
   stopMirror();
+  const reqId = v11State.mirrorReq;
   const card = document.createElement('div');
   card.className = 'v11-card mirror-wrap';
   const ring = document.createElement('div');
@@ -806,7 +849,12 @@ async function renderMirror() {
   const closeBtn = document.createElement('button');
   closeBtn.className = 'v11-chip';
   closeBtn.textContent = 'Close Camera';
-  closeBtn.addEventListener('click', () => { stopMirror(); Q.setStack(false); });
+  closeBtn.addEventListener('click', () => {
+    stopMirror();
+    st.holdUntil = 0;
+    st.manual = null;
+    Q.setStack(false);
+  });
   bar.append(lightBtn, closeBtn);
   const status = document.createElement('div');
   status.className = 'v11-sub';
@@ -816,7 +864,7 @@ async function renderMirror() {
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 320 }, audio: false });
-    if (!st.stackOpen || st.stackKind !== 'mirror') {
+    if (reqId !== v11State.mirrorReq || !st.stackOpen || st.stackKind !== 'mirror') {
       stream.getTracks().forEach((tr) => tr.stop());
       return;
     }
@@ -824,6 +872,7 @@ async function renderMirror() {
     vid.srcObject = stream;
     status.textContent = 'Live mirror (camera stops automatically on close)';
   } catch (e) {
+    if (reqId !== v11State.mirrorReq) return;
     status.textContent = 'Webcam unavailable or permission denied';
   }
 }
@@ -831,6 +880,7 @@ async function renderMirror() {
 // ================================================================ PILLAR 5: OTP HUNTER, EYEDROPPER, SMART COPY v2 & SHELF OPS
 function stopEyedrop() {
   if (v11State.eyeTimer) { clearInterval(v11State.eyeTimer); v11State.eyeTimer = 0; }
+  v11State.eyeInFlight = false;
   v11State.eyeRefreshHist = null;
   B.setEyedropActive(false);
 }
@@ -863,6 +913,8 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape') {
     e.preventDefault();
     stopEyedrop();
+    st.holdUntil = 0;
+    st.manual = null;
     Q.setStack(false);
   }
 });
@@ -882,7 +934,7 @@ function renderEyedrop() {
       </div>
     </div>
     <div class="eye-wrap">
-      <canvas id="eye-loupe" width="11" height="11"></canvas>
+      <canvas id="eye-loupe" width="110" height="110"></canvas>
       <div style="flex:1;display:flex;flex-direction:column;gap:6px">
         <div class="v11-chips" id="eye-vals"></div>
         <div class="eye-swatches" id="eye-hist"></div>
@@ -892,6 +944,7 @@ function renderEyedrop() {
 
   const cv = $('#eye-loupe');
   const g = cv.getContext('2d');
+  g.imageSmoothingEnabled = false;
   const freezeBtn = $('#eye-freeze');
   const closeBtn = $('#eye-close');
   const valsBox = $('#eye-vals');
@@ -914,17 +967,21 @@ function renderEyedrop() {
   const paintSample = (d) => {
     if (!d || !d.ok || !Array.isArray(d.grid) || d.grid.length < 363) return;
     v11State.eyeLast = d;
-    const img = g.createImageData(11, 11);
-    for (let i = 0; i < 121; i++) {
-      img.data[i * 4] = d.grid[i * 3];
-      img.data[i * 4 + 1] = d.grid[i * 3 + 1];
-      img.data[i * 4 + 2] = d.grid[i * 3 + 2];
-      img.data[i * 4 + 3] = 255;
+    g.clearRect(0, 0, 110, 110);
+    for (let y = 0; y < 11; y++) {
+      for (let x = 0; x < 11; x++) {
+        const idx = (y * 11 + x) * 3;
+        g.fillStyle = `rgb(${d.grid[idx]},${d.grid[idx + 1]},${d.grid[idx + 2]})`;
+        g.fillRect(x * 10, y * 10, 10, 10);
+      }
     }
-    g.putImageData(img, 0, 0);
-    g.strokeStyle = 'rgba(255,255,255,0.9)';
-    g.lineWidth = 0.8;
-    g.strokeRect(5, 5, 1, 1);
+    // Draw outer reticle around center pixel (5,5) without tinting pixel (5,5) itself
+    g.strokeStyle = 'rgba(0,0,0,0.65)';
+    g.lineWidth = 2;
+    g.strokeRect(49, 49, 12, 12);
+    g.strokeStyle = 'rgba(255,255,255,0.95)';
+    g.lineWidth = 1;
+    g.strokeRect(49.5, 49.5, 11, 11);
 
     valsBox.innerHTML = '';
     for (const [lbl, val] of [['HEX', d.hex], ['RGB', d.rgb], ['OKLCH', d.oklch]]) {
@@ -943,14 +1000,25 @@ function renderEyedrop() {
   };
 
   freezeBtn.addEventListener('click', toggleEyedropFreeze);
-  closeBtn.addEventListener('click', () => { stopEyedrop(); Q.setStack(false); });
+  closeBtn.addEventListener('click', () => {
+    stopEyedrop();
+    st.holdUntil = 0;
+    st.manual = null;
+    Q.setStack(false);
+  });
 
   B.setEyedropActive(true);
   v11State.eyeTimer = setInterval(async () => {
     if (!st.stackOpen || st.stackKind !== 'eyedrop') { stopEyedrop(); return; }
-    if (v11State.eyeFrozen) return;
-    const sample = await B.eyedropSample();
-    paintSample(sample);
+    if (v11State.eyeFrozen || v11State.eyeInFlight) return;
+    v11State.eyeInFlight = true;
+    try {
+      const sample = await B.eyedropSample();
+      if (!st.stackOpen || st.stackKind !== 'eyedrop' || v11State.eyeFrozen) return;
+      paintSample(sample);
+    } finally {
+      v11State.eyeInFlight = false;
+    }
   }, 55);
 }
 
@@ -963,15 +1031,13 @@ async function shelfConvertToWebp(path) {
     c.width = img.naturalWidth || img.width;
     c.height = img.naturalHeight || img.height;
     c.getContext('2d').drawImage(img, 0, 0);
-    const dataUrl = c.toDataURL('image/webp', 0.88);
-    const b64 = dataUrl.split(',')[1] || '';
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const stem = (res.name || 'image').replace(/\.[^.]+$/, '');
-    const list = await B.shelfAddData(`${stem}.webp`, 'image/webp', bytes.buffer);
-    Q.setShelf(list);
-    Q.flash(`Saved ${stem}.webp`);
+    const blob = await new Promise((resolve) => c.toBlob(resolve, 'image/webp', 0.88));
+    if (!blob) { Q.flash('WebP unsupported'); return; }
+    const buf = await blob.arrayBuffer();
+    const list = await B.shelfAddData(`${stem}.webp`, 'image/webp', buf);
+    if (Array.isArray(list)) { Q.setShelf(list); Q.flash(`Saved ${stem}.webp`); }
+    else Q.flash('Failed to save WebP');
   };
   img.onerror = () => Q.flash('Unsupported image');
   img.src = `data:${res.mime || 'image/png'};base64,${res.b64}`;
@@ -991,11 +1057,25 @@ function renderShelfActions() {
     b.addEventListener('click', fn);
     return b;
   };
+  const refreshShelf = async () => {
+    try {
+      const next = await B.shelfGet();
+      if (Array.isArray(next)) Q.setShelf(next);
+    } catch {}
+  };
   if (latestImg) {
     bar.append(
       mk('→ WebP', () => shelfConvertToWebp(latestImg.path)),
-      mk('→ PNG', async () => { const r = await B.shelfConvert(latestImg.path, 'png'); Q.flash(r.ok ? `Saved ${r.name}` : (r.error || 'Failed')); }),
-      mk('→ JPG', async () => { const r = await B.shelfConvert(latestImg.path, 'jpg'); Q.flash(r.ok ? `Saved ${r.name}` : (r.error || 'Failed')); }),
+      mk('→ PNG', async () => {
+        const r = await B.shelfConvert(latestImg.path, 'png');
+        if (r.ok) await refreshShelf();
+        Q.flash(r.ok ? `Saved ${r.name}` : (r.error || 'Failed'));
+      }),
+      mk('→ JPG', async () => {
+        const r = await B.shelfConvert(latestImg.path, 'jpg');
+        if (r.ok) await refreshShelf();
+        Q.flash(r.ok ? `Saved ${r.name}` : (r.error || 'Failed'));
+      }),
     );
   } else {
     const sp = document.createElement('span');
@@ -1005,6 +1085,7 @@ function renderShelfActions() {
   }
   bar.append(mk('→ ZIP', async () => {
     const r = await B.shelfZip();
+    if (r.ok) await refreshShelf();
     Q.flash(r.ok ? `Bundled ${r.count} files into ZIP` : (r.error || 'ZIP failed'));
   }));
   stackList.appendChild(bar);
@@ -1098,6 +1179,7 @@ window.__v11 = {
     if (!otpBtn) return;
     if (n && n.otp) {
       otpBtn.dataset.code = n.otp;
+      otpBtn.setAttribute('dir', 'auto');
       otpBtn.textContent = 'کپی ' + n.otp;
       otpBtn.classList.remove('hidden');
     } else {
@@ -1107,7 +1189,14 @@ window.__v11 = {
   onHotkey(what) {
     if (what === 'cmd-bar') openCmdBar();
     else if (what === 'eyedrop-freeze') { if (st.stackOpen && st.stackKind === 'eyedrop') toggleEyedropFreeze(); }
-    else if (what === 'eyedrop-close') { if (st.stackOpen && st.stackKind === 'eyedrop') { stopEyedrop(); Q.setStack(false); } }
+    else if (what === 'eyedrop-close') {
+      if (st.stackOpen && st.stackKind === 'eyedrop') {
+        stopEyedrop();
+        st.holdUntil = 0;
+        st.manual = null;
+        Q.setStack(false);
+      }
+    }
   },
   onBtBatt(list) {
     if (!Array.isArray(list)) return;
@@ -1131,6 +1220,10 @@ window.__v11 = {
   onSetStack(open, nextKind, wasOpen, prevKind) {
     if (prevKind === 'mirror' && (!open || nextKind !== 'mirror')) stopMirror();
     if (prevKind === 'eyedrop' && (!open || nextKind !== 'eyedrop')) stopEyedrop();
+    if (prevKind === 'mixer' && (!open || nextKind !== 'mixer')) {
+      for (const tid of mixerDebounce.values()) clearTimeout(tid);
+      mixerDebounce.clear();
+    }
     const map = { deck: '#t-deck', mixer: '#t-mixer', eyedrop: '#t-eyedrop', mirror: '#t-mirror' };
     for (const [k, sel] of Object.entries(map)) {
       const btn = $(sel);
@@ -1138,18 +1231,49 @@ window.__v11 = {
     }
   },
   hasActiveFx() {
-    return !!(v11State.batSonarAt || !v11State.batSonarCleared || v11State.sdfDrawn || (side && side.classList.contains('on')));
+    const sideOn = !!(side && side.classList.contains('on'));
+    if (sideOn !== v11State.sideWasOn) {
+      v11State.sideWasOn = sideOn;
+      v11State.sideAnimUntil = performance.now() + 520;
+    }
+    return !!(v11State.batSonarAt || !v11State.batSonarCleared || v11State.sdfDrawn || performance.now() < v11State.sideAnimUntil);
   },
   onFrame(t, dt, info) {
     drawSideLiquidBridge();
     drawBatSonarFrame(t);
     drawMirrorWaveform();
-    // Beat-Reactive Prismatic Rim
+    // Live Media Card progress, elapsed time & inline lyrics sync (~8 Hz while open)
+    if (st.stackOpen && st.stackKind === 'media-card' && t - v11State.lastMcSyncAt > 120) {
+      v11State.lastMcSyncAt = t;
+      const m = st.media || {};
+      const pos = Q.mediaPos ? Q.mediaPos() : (m.pos || 0);
+      const dur = Math.max(1, Number(m.dur) || 0);
+      const tc = $('#mc-tcur');
+      const fl = $('#mc-fill');
+      if (tc && Q.fmtT) tc.textContent = Q.fmtT(pos);
+      if (fl) fl.style.width = m.dur ? `${Math.min(100, (pos / dur) * 100).toFixed(1)}%` : '0%';
+      const lbox = $('#mc-lyr');
+      const lines = st.lyrics && Array.isArray(st.lyrics.synced) ? st.lyrics.synced : [];
+      if (lbox && lines.length) {
+        const idx = Math.max(0, st.lyricsIdx >= 0 ? st.lyricsIdx : 0);
+        const spans = lbox.children;
+        if (spans.length === 3) {
+          spans[0].textContent = lines[idx - 1]?.text || ' ';
+          spans[1].textContent = lines[idx]?.text || '♪';
+          spans[2].textContent = lines[idx + 1]?.text || ' ';
+        }
+      }
+    }
+    // Beat-Reactive Prismatic Rim (cached write so DOM doesn't dirty on unchanged 0.000 at idle)
     const fx = st.settings?.fxLevel || 'cinema';
     const rim = (info.playing && fx !== 'minimal' && !(st.skin === 'batman' && !st.hover && Q.getCur() === 'idle'))
       ? Math.min(0.85, (info.bass || 0) * (fx === 'cinema' ? 1.15 : 0.72) + (info.energy || 0) * 0.25)
       : 0;
-    document.documentElement.style.setProperty('--v11-rim-op', rim.toFixed(3));
+    const rimStr = rim.toFixed(3);
+    if (rimStr !== v11State.lastRimOp) {
+      v11State.lastRimOp = rimStr;
+      document.documentElement.style.setProperty('--v11-rim-op', rimStr);
+    }
   },
   smartExtra(text) {
     const t = text.trim();
@@ -1178,7 +1302,7 @@ window.__v11 = {
       };
       if (convs[u]) return { icon: 'calc', title: convs[u], text: 'Smart Unit · click to copy', act: () => B.copy(convs[u]) };
     }
-    if (t.length >= 12 && t.length <= 160 && /^[A-Za-z0-9 ,.!?'":;\-]+$/.test(t) && t.split(/\s+/).length >= 3) {
+    if (t.length >= 12 && t.length <= 160 && /^[A-Za-z0-9 ,.!?'":;\-()/%$’“”]+$/.test(t) && t.split(/\s+/).length >= 3) {
       return {
         icon: 'search',
         title: 'ترجمه به فارسی',

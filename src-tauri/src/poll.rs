@@ -197,7 +197,7 @@ pub fn start() {
         loop {
             // commands: drain everything that is waiting; of several queued volume changes only the newest matters
             let mut cmds = Vec::new();
-            match rx.recv_timeout(Duration::from_millis(100)) {
+            match rx.recv_timeout(Duration::from_millis(120)) {
                 Ok(c) => {
                     cmds.push(c);
                     while cmds.len() < 50 {
@@ -288,7 +288,7 @@ pub fn start() {
                     clip::changed();
                 }
             }
-            if start.elapsed() > Duration::from_secs(1) && every("ambient", 220) {
+            if start.elapsed() > Duration::from_secs(1) && every("ambient", 450) {
                 timed("ambient", || telemetry::tick_ambient(&mut telem));
             }
             if start.elapsed() > Duration::from_secs(2) && every("telemetry", 1800) {

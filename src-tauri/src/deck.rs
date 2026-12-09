@@ -20,12 +20,15 @@ use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
+};
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, FindWindowW, GetCursorPos, IsWindowVisible, PostMessageW, WM_COMMAND,
+    EnumChildWindows, EnumWindows, FindWindowExW, FindWindowW, GetCursorPos, IsWindowVisible, PostMessageW,
+    WM_COMMAND,
 };
 
 use crate::sys;
@@ -163,6 +166,8 @@ struct DisplayChan {
     value: u32,
     is_lcd: bool,
     hmon_raw: isize,
+    min: u32,
+    max: u32,
 }
 
 fn scan_displays_sync() -> Vec<DisplayChan> {
@@ -201,6 +206,8 @@ fn scan_displays_sync() -> Vec<DisplayChan> {
                             value: pct.min(100),
                             is_lcd: false,
                             hmon_raw: hmon.0 as isize,
+                            min,
+                            max,
                         });
                     }
                 }
@@ -208,22 +215,28 @@ fn scan_displays_sync() -> Vec<DisplayChan> {
             }
         }
     }
-    if out.is_empty() {
-        if let Some(pct) = lcd_read_brightness() {
-            let hmon_raw = hmons.first().map(|(h, _)| h.0 as isize).unwrap_or(0);
-            out.push(DisplayChan {
-                key: "lcd:0".into(),
-                name: "Built-in Display".into(),
-                value: pct,
-                is_lcd: true,
-                hmon_raw,
-            });
-        }
+    // Always probe built-in laptop LCD panel even when external DDC/CI monitors exist
+    if let Some(pct) = lcd_read_brightness() {
+        let hmon_raw = hmons
+            .iter()
+            .find(|(h, _)| !out.iter().any(|c| c.hmon_raw == h.0 as isize))
+            .or_else(|| hmons.first())
+            .map(|(h, _)| h.0 as isize)
+            .unwrap_or(0);
+        out.push(DisplayChan {
+            key: "lcd:0".into(),
+            name: "Built-in Display".into(),
+            value: pct,
+            is_lcd: true,
+            hmon_raw,
+            min: 0,
+            max: 100,
+        });
     }
     out
 }
 
-fn write_ddc_for_hmon(hmon_raw: isize, sub_idx: usize, pct: u32) -> bool {
+fn write_ddc_for_hmon(hmon_raw: isize, sub_idx: usize, min: u32, max: u32, pct: u32) -> bool {
     let Some(dx) = load_dxva2() else { return false };
     let hmon = HMONITOR(hmon_raw as *mut c_void);
     unsafe {
@@ -237,10 +250,6 @@ fn write_ddc_for_hmon(hmon_raw: isize, sub_idx: usize, pct: u32) -> bool {
         }
         let mut written = false;
         if let Some(pm) = arr.get(sub_idx) {
-            let mut min = 0u32;
-            let mut cur = 0u32;
-            let mut max = 100u32;
-            let _ = (dx.get_bright)(pm.handle, &mut min, &mut cur, &mut max);
             let span = if max > min { max - min } else { 100 };
             let target = min + ((pct.min(100) as f64 / 100.0) * span as f64).round() as u32;
             written = (dx.set_bright)(pm.handle, target).as_bool();
@@ -253,6 +262,7 @@ fn write_ddc_for_hmon(hmon_raw: isize, sub_idx: usize, pct: u32) -> bool {
 enum BrightCmd {
     Set { key: String, val: u32 },
     StepCursor { delta: i32 },
+    Refresh(Vec<DisplayChan>),
 }
 
 fn bright_worker_tx() -> &'static Mutex<Sender<BrightCmd>> {
@@ -273,12 +283,13 @@ fn bright_worker_tx() -> &'static Mutex<Sender<BrightCmd>> {
                         }
                     }
                     BrightCmd::StepCursor { delta } => cursor_delta += delta,
+                    BrightCmd::Refresh(list) => cached = list,
                 };
                 push(first);
                 while let Ok(more) = rx.try_recv() {
                     push(more);
                 }
-                if cached.is_empty() {
+                if cached.is_empty() && (!sets.is_empty() || cursor_delta != 0) {
                     cached = scan_displays_sync();
                 }
                 if cursor_delta != 0 {
@@ -301,16 +312,36 @@ fn bright_worker_tx() -> &'static Mutex<Sender<BrightCmd>> {
                 }
                 for (key, val) in sets {
                     let v = val.min(100);
-                    if let Some(entry) = cached.iter_mut().find(|c| c.key == key) {
-                        let ok = if entry.is_lcd {
+                    let mut entry_pos = cached.iter().position(|c| c.key == key);
+                    let mut ok = false;
+                    if let Some(i) = entry_pos {
+                        let c = &cached[i];
+                        ok = if c.is_lcd {
                             lcd_write_brightness(v)
                         } else {
                             let sub = key.split(':').nth(2).and_then(|s| s.parse().ok()).unwrap_or(0);
-                            write_ddc_for_hmon(entry.hmon_raw, sub, v)
+                            write_ddc_for_hmon(c.hmon_raw, sub, c.min, c.max, v)
                         };
-                        if ok {
-                            entry.value = v;
+                        // Re-enumerate once if HMONITOR went stale after hotplug/sleep
+                        if !ok && !c.is_lcd {
+                            cached = scan_displays_sync();
+                            entry_pos = cached.iter().position(|x| x.key == key);
+                            if let Some(ni) = entry_pos {
+                                let nc = &cached[ni];
+                                ok = if nc.is_lcd {
+                                    lcd_write_brightness(v)
+                                } else {
+                                    let sub = key.split(':').nth(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+                                    write_ddc_for_hmon(nc.hmon_raw, sub, nc.min, nc.max, v)
+                                };
+                            }
                         }
+                    }
+                    if let Some(i) = entry_pos {
+                        if ok {
+                            cached[i].value = v;
+                        }
+                        let entry = &cached[i];
                         sys::emit("brightness", json!({ "ok": ok, "key": entry.key, "name": entry.name, "value": entry.value }));
                     }
                 }
@@ -322,6 +353,9 @@ fn bright_worker_tx() -> &'static Mutex<Sender<BrightCmd>> {
 
 pub fn brightness_list() -> Value {
     let list = scan_displays_sync();
+    if let Ok(tx) = bright_worker_tx().lock() {
+        let _ = tx.send(BrightCmd::Refresh(list.clone()));
+    }
     Value::Array(
         list.into_iter()
             .map(|d| json!({ "key": d.key, "name": d.name, "value": d.value, "lcd": d.is_lcd }))
@@ -343,8 +377,42 @@ pub fn brightness_step(delta: i32) {
 }
 
 // ================================================================ 2. GLOBAL MIC MUTE (eCapture)
-unsafe fn capture_endpoint() -> Option<(IAudioEndpointVolume, String)> {
-    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+struct ComGuard(bool);
+impl ComGuard {
+    unsafe fn mta() -> Self {
+        let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
+        Self(hr.is_ok())
+    }
+}
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize(); }
+        }
+    }
+}
+
+fn cached_exe_icon(exe_path: &str) -> Option<String> {
+    static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+    let cache = ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = exe_path.to_ascii_lowercase();
+    if let Ok(g) = cache.lock() {
+        if let Some(hit) = g.get(&key) {
+            return hit.clone();
+        }
+    }
+    let rendered = sys::file_icon_b64(exe_path);
+    if let Ok(mut g) = cache.lock() {
+        if g.len() > 128 {
+            g.clear();
+        }
+        g.insert(key, rendered.clone());
+    }
+    rendered
+}
+
+unsafe fn capture_endpoint() -> Option<(ComGuard, IAudioEndpointVolume, String)> {
+    let guard = ComGuard::mta();
     let enumr: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
     let dev = enumr
         .GetDefaultAudioEndpoint(eCapture, eConsole)
@@ -367,12 +435,12 @@ unsafe fn capture_endpoint() -> Option<(IAudioEndpointVolume, String)> {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Microphone".into());
     let vol: IAudioEndpointVolume = dev.Activate(CLSCTX_ALL, None).ok()?;
-    Some((vol, name))
+    Some((guard, vol, name))
 }
 
 pub fn mic_state() -> Value {
     unsafe {
-        if let Some((vol, name)) = capture_endpoint() {
+        if let Some((_g, vol, name)) = capture_endpoint() {
             let muted = vol.GetMute().map(|b| b.as_bool()).unwrap_or(false);
             json!({ "available": true, "muted": muted, "name": name })
         } else {
@@ -383,7 +451,7 @@ pub fn mic_state() -> Value {
 
 pub fn mic_toggle() -> Value {
     unsafe {
-        let payload = if let Some((vol, name)) = capture_endpoint() {
+        let payload = if let Some((_g, vol, name)) = capture_endpoint() {
             let cur = vol.GetMute().map(|b| b.as_bool()).unwrap_or(false);
             let next = !cur;
             let ok = vol.SetMute(next, &GUID::zeroed()).is_ok();
@@ -399,7 +467,7 @@ pub fn mic_toggle() -> Value {
 // ================================================================ 3. PER-APP AUDIO MIXER
 pub fn mixer_list() -> Value {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _guard = ComGuard::mta();
         let Ok(e) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else {
             return json!([]);
         };
@@ -409,7 +477,8 @@ pub fn mixer_list() -> Value {
         let count = enu.GetCount().unwrap_or(0);
         let me = std::process::id();
 
-        let mut map: HashMap<u32, (String, f32, bool, bool, Option<String>)> = HashMap::new();
+        let mut raw_entries: Vec<(u32, String, f32, bool, bool, Option<String>)> = Vec::new();
+        let mut by_pid: HashMap<u32, usize> = HashMap::new();
         for i in 0..count {
             let Ok(ctrl) = enu.GetSession(i) else { continue };
             let Ok(c2) = ctrl.cast::<IAudioSessionControl2>() else { continue };
@@ -429,8 +498,8 @@ pub fn mixer_list() -> Value {
             let vol = vol_if.GetMasterVolume().unwrap_or(1.0);
             let muted = vol_if.GetMute().map(|b| b.as_bool()).unwrap_or(false);
 
-            if let Some(existing) = map.get_mut(&pid) {
-                existing.3 |= active;
+            if let Some(&idx) = by_pid.get(&pid) {
+                raw_entries[idx].4 |= active;
                 continue;
             }
 
@@ -440,13 +509,14 @@ pub fn mixer_list() -> Value {
                 .and_then(|p| Path::new(p).file_stem())
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_else(|| format!("PID {pid}"));
-            let icon = exe.as_deref().and_then(sys::file_icon_b64);
-            map.insert(pid, (stem, vol, muted, active, icon));
+            by_pid.insert(pid, raw_entries.len());
+            raw_entries.push((pid, stem, vol, muted, active, exe));
         }
 
-        let mut items: Vec<_> = map
+        let mut items: Vec<_> = raw_entries
             .into_iter()
-            .map(|(pid, (name, vol, muted, active, icon))| {
+            .map(|(pid, name, vol, muted, active, exe)| {
+                let icon = exe.as_deref().and_then(cached_exe_icon);
                 json!({
                     "pid": pid,
                     "name": name,
@@ -467,8 +537,13 @@ pub fn mixer_list() -> Value {
 }
 
 pub fn mixer_set(pid: u32, vol: Option<f32>, muted: Option<bool>) -> bool {
+    if let Some(v) = vol {
+        if !v.is_finite() {
+            return false;
+        }
+    }
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _guard = ComGuard::mta();
         let Ok(e) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else {
             return false;
         };
@@ -517,35 +592,45 @@ fn caff_pair() -> &'static Arc<(Mutex<CaffInner>, Condvar)> {
             Condvar::new(),
         ));
         let bg = Arc::clone(&pair);
-        std::thread::spawn(move || loop {
-            let (lock, cv) = &*bg;
-            let mut g = lock.lock().unwrap();
-            while !g.active {
-                g = cv.wait(g).unwrap();
-            }
-            if !g.infinite {
-                if let Some(until) = g.until {
-                    let now = Instant::now();
-                    if now >= until {
-                        g.active = false;
-                        g.until = None;
-                        g.minutes = 0;
-                        apply_exec_state(false);
-                        let payload = payload_from(&g);
-                        drop(g);
-                        sys::emit("caffeine", payload);
+        std::thread::spawn(move || {
+            let mut applied_on = false;
+            loop {
+                let (lock, cv) = &*bg;
+                let mut g = lock.lock().unwrap();
+                while !g.active {
+                    if applied_on {
+                        let _ = apply_exec_state(false);
+                        applied_on = false;
+                    }
+                    g = cv.wait(g).unwrap();
+                }
+                if !g.infinite {
+                    if let Some(until) = g.until {
+                        let now = Instant::now();
+                        if now >= until {
+                            g.active = false;
+                            g.until = None;
+                            g.minutes = 0;
+                            let _ = apply_exec_state(false);
+                            applied_on = false;
+                            let payload = payload_from(&g);
+                            drop(g);
+                            sys::emit("caffeine", payload);
+                            continue;
+                        }
+                        let _ = apply_exec_state(true);
+                        applied_on = true;
+                        let wait_for = (until - now).min(Duration::from_secs(15));
+                        let (ng, _) = cv.wait_timeout(g, wait_for).unwrap();
+                        drop(ng);
                         continue;
                     }
-                    let wait_for = (until - now).min(Duration::from_secs(15));
-                    let (ng, _) = cv.wait_timeout(g, wait_for).unwrap();
-                    g = ng;
-                    continue;
                 }
+                let _ = apply_exec_state(true);
+                applied_on = true;
+                let (ng, _) = cv.wait_timeout(g, Duration::from_secs(45)).unwrap();
+                drop(ng);
             }
-            let _ = apply_exec_state(true);
-            let (ng, _) = cv.wait_timeout(g, Duration::from_secs(45)).unwrap();
-            g = ng;
-            drop(g);
         });
         pair
     })
@@ -611,20 +696,17 @@ pub fn caffeine_set(minutes: i32) -> Value {
             g.infinite = false;
             g.until = None;
             g.minutes = 0;
-            apply_exec_state(false);
         } else if minutes < 0 {
             g.active = true;
             g.infinite = true;
             g.until = None;
             g.minutes = -1;
-            apply_exec_state(true);
         } else {
             let mins = minutes.clamp(1, 720);
             g.active = true;
             g.infinite = false;
             g.minutes = mins;
             g.until = Some(Instant::now() + Duration::from_secs(mins as u64 * 60));
-            apply_exec_state(true);
         }
         cv.notify_all();
         payload_from(&g)
@@ -652,6 +734,12 @@ unsafe fn locate_desktop_defview() -> Option<HWND> {
                 if !dv.0.is_null() {
                     return Some(dv);
                 }
+            }
+            // Win11 24H2 RaisedDesktop: SHELLDLL_DefView can live inside a child WorkerW under Progman
+            let mut nested = HWND::default();
+            let _ = EnumChildWindows(Some(progman), Some(find_defview_cb), LPARAM(&mut nested as *mut HWND as isize));
+            if !nested.0.is_null() {
+                return Some(nested);
             }
         }
     }
@@ -728,6 +816,14 @@ fn load_cfgmgr() -> Option<&'static CfgMgr> {
     .as_ref()
 }
 
+fn u16_starts_ci(slice: &[u16], prefix: &[u8]) -> bool {
+    slice.len() >= prefix.len()
+        && slice[..prefix.len()]
+            .iter()
+            .zip(prefix.iter())
+            .all(|(&a, &b)| (a <= 0x7F) && (a as u8).to_ascii_uppercase() == b)
+}
+
 pub fn bt_batteries() -> Value {
     let Some(cm) = load_cfgmgr() else { return json!([]) };
     unsafe {
@@ -741,16 +837,19 @@ pub fn bt_batteries() -> Value {
             return json!([]);
         }
 
-        let mut seen: HashMap<String, u8> = HashMap::new();
+        let mut seen: HashMap<String, (String, u8)> = HashMap::new();
         for slice in buf.split(|&c| c == 0) {
             if slice.is_empty() {
                 break;
             }
-            let id = String::from_utf16_lossy(slice);
-            let up = id.to_ascii_uppercase();
-            if !(up.starts_with("BTHENUM\\") || up.starts_with("BTHLE\\") || up.starts_with("BTHLEDEVICE\\") || up.starts_with("HID\\")) {
+            if !(u16_starts_ci(slice, b"BTHENUM\\")
+                || u16_starts_ci(slice, b"BTHLE\\")
+                || u16_starts_ci(slice, b"BTHLEDEVICE\\")
+                || u16_starts_ci(slice, b"HID\\"))
+            {
                 continue;
             }
+            let dev_id = String::from_utf16_lossy(slice);
             let mut wide: Vec<u16> = slice.to_vec();
             wide.push(0);
             let mut devnode = 0u32;
@@ -768,7 +867,7 @@ pub fn bt_batteries() -> Value {
                 continue;
             }
 
-            let mut nbuf = [0u16; 128];
+            let mut nbuf = [0u16; 256];
             let mut nsz = (nbuf.len() * 2) as u32;
             let mut ntype = 0u32;
             let name = if (cm.get_prop)(devnode, &PKEY_DEV_NAME, &mut ntype, nbuf.as_mut_ptr() as *mut u8, &mut nsz, 0) == 0 && nsz >= 2 {
@@ -782,13 +881,13 @@ pub fn bt_batteries() -> Value {
             } else {
                 "Wireless Device".to_string()
             };
-            if name == "Wireless Device" && seen.contains_key(&name) {
-                continue;
-            }
-            seen.insert(name, pct);
+            seen.insert(dev_id, (name, pct));
         }
 
-        let mut list: Vec<_> = seen.into_iter().map(|(name, percent)| json!({ "name": name, "percent": percent })).collect();
+        let mut list: Vec<_> = seen
+            .into_values()
+            .map(|(name, percent)| json!({ "name": name, "percent": percent }))
+            .collect();
         list.sort_by(|a, b| a["name"].as_str().unwrap_or("").cmp(b["name"].as_str().unwrap_or("")));
         Value::Array(list)
     }

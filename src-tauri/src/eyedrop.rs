@@ -60,6 +60,7 @@ pub fn sample_cursor() -> Value {
             return json!({ "ok": false, "why": "CreateCompatibleBitmap" });
         }
         let old = SelectObject(mem, HGDIOBJ(bmp.0));
+        let _ = PatBlt(mem, 0, 0, N, N, BLACKNESS);
         let ok = BitBlt(mem, 0, 0, N, N, Some(screen), pt.x - HALF, pt.y - HALF, SRCCOPY).is_ok();
         let mut bi = BITMAPINFO::default();
         bi.bmiHeader = BITMAPINFOHEADER {

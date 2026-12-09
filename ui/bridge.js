@@ -61,7 +61,7 @@ window.qazi = {
     });
   },
   shelfAdd: (paths) => invoke('shelf_add', { paths }),
-  shelfAddData: (name, type, buf) => invoke('shelf_add_data', new Uint8Array(buf), { headers: { 'x-name': encodeURIComponent(name || ''), 'x-type': encodeURIComponent(type || '') } }),
+  shelfAddData: (name, type, buf) => invoke('shelf_add_data', new Uint8Array(buf), { headers: { 'x-name': encodeURIComponent(name || ''), 'x-type': encodeURIComponent(type || '') } }).catch(() => null),
   shelfAddUrl: (url) => invoke('shelf_add_url', { url }),
   shelfGet: () => invoke('shelf_get'),
   shelfRemove: (path) => quiet(invoke('shelf_remove', { path })),

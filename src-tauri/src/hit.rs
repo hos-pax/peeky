@@ -1,6 +1,6 @@
 // Mouse, focus, multi-monitor placement, free 2D slingshot drag, spring snap, and dual-island merge.
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, Ordering::SeqCst};
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, WebviewWindow};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -159,7 +160,8 @@ fn cached_monitors(app: &AppHandle, max_age_ms: u64) -> Vec<MonInfo> {
 fn center_rect_on(m: &MonInfo) -> (i32, i32, i32, i32) {
     let w = (WIN_W * m.scale).round() as i32;
     let hgt = (WIN_H * m.scale).round() as i32;
-    let x = m.x + (m.w - w) / 2;
+    let raw_x = m.x + (m.w - w) / 2;
+    let x = if w <= m.w { raw_x.clamp(m.x, m.x + m.w - w) } else { raw_x };
     let y = m.y + OFFSET_Y.load(SeqCst) as i32;
     (x, y, w, hgt)
 }
@@ -690,7 +692,7 @@ pub fn start() {
                     let mut slots = SLOTS.lock().unwrap();
                     slots.iter_mut().find(|s| s.label == label).map(|s| {
                         let h = slot_hwnd(s.hwnd_raw);
-                        if s.interactive && !s.typing && s.pill_drag.is_none() && now.saturating_sub(s.heartbeat) > 4500 {
+                        if s.interactive && !s.typing && !s.stack_open && s.pill_drag.is_none() && now.saturating_sub(s.heartbeat) > 4500 {
                             s.interactive = false;
                             sys::log("page silent for 4s while holding the mouse: released it");
                         }
@@ -730,7 +732,10 @@ pub fn start() {
 
                                 let w = (WIN_W * cur_mon.scale).round() as i32;
                                 let hgt = (WIN_H * cur_mon.scale).round() as i32;
-                                let raw_cx = pt.x - (pd.grab_dx_norm * cur_mon.scale).round() as i32;
+                                let min_cx = cur_mon.x + (60.0 * cur_mon.scale).round() as i32;
+                                let max_cx = cur_mon.x + cur_mon.w - (60.0 * cur_mon.scale).round() as i32;
+                                let raw_cx = (pt.x - (pd.grab_dx_norm * cur_mon.scale).round() as i32)
+                                    .clamp(min_cx.min(max_cx), min_cx.max(max_cx));
                                 let raw_y = pt.y - (pd.grab_dy_norm * cur_mon.scale).round() as i32;
                                 let min_y = cur_mon.y - (4.0 * cur_mon.scale).round() as i32;
                                 let max_y = cur_mon.y + cur_mon.h - (52.0 * cur_mon.scale).round() as i32;
@@ -1141,6 +1146,10 @@ pub fn start() {
                         WHEEL_ENABLE.store(true, std::sync::atomic::Ordering::Relaxed);
                     } else {
                         WHEEL_ENABLE.store(false, std::sync::atomic::Ordering::Relaxed);
+                        WHEEL_L.store(0, std::sync::atomic::Ordering::Relaxed);
+                        WHEEL_T.store(0, std::sync::atomic::Ordering::Relaxed);
+                        WHEEL_R.store(0, std::sync::atomic::Ordering::Relaxed);
+                        WHEEL_B.store(0, std::sync::atomic::Ordering::Relaxed);
                     }
                 }
 
@@ -1172,7 +1181,8 @@ unsafe extern "system" fn ll_mouse_proc(code: i32, wparam: WPARAM, lparam: LPARA
             let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
             let x = info.pt.x;
             let y = info.pt.y;
-            let on_island = x >= WHEEL_L.load(std::sync::atomic::Ordering::Relaxed)
+            let on_island = WHEEL_ENABLE.load(std::sync::atomic::Ordering::Relaxed)
+                && x >= WHEEL_L.load(std::sync::atomic::Ordering::Relaxed)
                 && x <= WHEEL_R.load(std::sync::atomic::Ordering::Relaxed)
                 && y >= WHEEL_T.load(std::sync::atomic::Ordering::Relaxed)
                 && y <= WHEEL_B.load(std::sync::atomic::Ordering::Relaxed);
@@ -1248,12 +1258,31 @@ pub fn start_wheel_hook() {
     });
 }
 
+static EYEDROP_SPACE_DOWN: AtomicBool = AtomicBool::new(false);
+static EYEDROP_TX: OnceLock<mpsc::SyncSender<&'static str>> = OnceLock::new();
+static HOTKEY_TID: AtomicU32 = AtomicU32::new(0);
+
+pub fn notify_hotkey_thread() {
+    let tid = HOTKEY_TID.load(SeqCst);
+    if tid != 0 {
+        unsafe {
+            let _ = PostThreadMessageW(tid, WM_APP + 1, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
 /// Low-level ephemeral keyboard watcher for smart mistype detection & single-key F8 rescue (never logs or stores keys).
 unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         let msg_id = wparam.0 as u32;
         let eye_on = EYEDROP_ACTIVE.load(SeqCst);
         let persian_on = PERSIAN_HOTKEY_WANTED.load(SeqCst);
+        if eye_on && (msg_id == WM_KEYUP || msg_id == WM_SYSKEYUP) {
+            let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+            if kb.vkCode == VK_SPACE.0 as u32 && EYEDROP_SPACE_DOWN.swap(false, SeqCst) {
+                return LRESULT(1);
+            }
+        }
         if (eye_on || persian_on) && (msg_id == WM_KEYDOWN || msg_id == WM_SYSKEYDOWN) {
             let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
             let injected = (kb.flags.0 & LLKHF_INJECTED.0) != 0 || kb.dwExtraInfo == persian::PEEKY_SYNTH_TAG;
@@ -1263,12 +1292,19 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
             let mods = ctrl || alt || win;
             if eye_on && msg_id == WM_KEYDOWN && !injected && !mods {
                 if kb.vkCode == VK_SPACE.0 as u32 {
-                    sys::emit_to("main", "hotkey", "eyedrop-freeze");
+                    if !EYEDROP_SPACE_DOWN.swap(true, SeqCst) {
+                        if let Some(tx) = EYEDROP_TX.get() {
+                            let _ = tx.try_send("eyedrop-freeze");
+                        }
+                    }
                     return LRESULT(1);
                 }
                 if kb.vkCode == VK_ESCAPE.0 as u32 {
                     EYEDROP_ACTIVE.store(false, SeqCst);
-                    sys::emit_to("main", "hotkey", "eyedrop-close");
+                    EYEDROP_SPACE_DOWN.store(false, SeqCst);
+                    if let Some(tx) = EYEDROP_TX.get() {
+                        let _ = tx.try_send("eyedrop-close");
+                    }
                     return LRESULT(1);
                 }
             }
@@ -1321,6 +1357,13 @@ pub static PERSIAN_HOTKEY_WANTED: AtomicBool = AtomicBool::new(true);
 pub static EYEDROP_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub fn start_hotkey() {
     persian::ensure_watcher_started();
+    let (eye_tx, eye_rx) = mpsc::sync_channel::<&'static str>(8);
+    let _ = EYEDROP_TX.set(eye_tx);
+    std::thread::spawn(move || {
+        while let Ok(what) = eye_rx.recv() {
+            sys::emit_to("main", "hotkey", what);
+        }
+    });
     std::thread::spawn(|| unsafe {
         let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_keyboard_proc), None, 0);
         if let Ok(hh) = hook {
@@ -1333,11 +1376,11 @@ pub fn start_hotkey() {
         }
     });
     std::thread::spawn(|| unsafe {
-        let mut have_core = false;
-        loop {
+        HOTKEY_TID.store(GetCurrentThreadId(), SeqCst);
+        let sync_reg = |have_core: &mut bool| {
             let want_core = HOTKEY_WANTED.load(SeqCst);
-            if want_core && !have_core {
-                have_core = true;
+            if want_core && !*have_core {
+                *have_core = true;
                 if RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'N' as u32).is_err() {
                     sys::log("Ctrl+Alt+N is taken by another program");
                 }
@@ -1346,38 +1389,40 @@ pub fn start_hotkey() {
                 }
                 let _ = RegisterHotKey(None, 5, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'G' as u32);
                 let _ = RegisterHotKey(None, 6, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'M' as u32);
-                if RegisterHotKey(None, 7, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32).is_err() {
-                    sys::log("Alt+Space is taken by another program (Ctrl+Alt+Space remains active)");
+                // Use Ctrl+Alt+Space (ID 8) only so native Windows Alt+Space system menu isn't hijacked
+                if RegisterHotKey(None, 8, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32).is_err() {
+                    sys::log("Ctrl+Alt+Space is taken by another program");
                 }
-                let _ = RegisterHotKey(None, 8, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32);
-            } else if !want_core && have_core {
+            } else if !want_core && *have_core {
                 let _ = UnregisterHotKey(None, 1);
                 let _ = UnregisterHotKey(None, 2);
                 let _ = UnregisterHotKey(None, 5);
                 let _ = UnregisterHotKey(None, 6);
-                let _ = UnregisterHotKey(None, 7);
                 let _ = UnregisterHotKey(None, 8);
-                have_core = false;
+                *have_core = false;
             }
-            let mut msg = MSG::default();
-            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                if msg.message == WM_HOTKEY {
-                    match msg.wParam.0 {
-                        1 => sys::emit_to("main", "hotkey", "note"),
-                        2 => crate::ocr::start(),
-                        5 => sys::emit("hotkey", "game-peek"),
-                        6 => {
-                            std::thread::spawn(|| {
-                                let _ = crate::deck::mic_toggle();
-                            });
-                            sys::emit_to("main", "hotkey", "mic-mute");
-                        }
-                        7 | 8 => sys::emit_to("main", "hotkey", "cmd-bar"),
-                        _ => {}
+        };
+        let mut have_core = false;
+        sync_reg(&mut have_core);
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            if msg.message == WM_APP + 1 {
+                sync_reg(&mut have_core);
+            } else if msg.message == WM_HOTKEY {
+                match msg.wParam.0 {
+                    1 => sys::emit_to("main", "hotkey", "note"),
+                    2 => crate::ocr::start(),
+                    5 => sys::emit("hotkey", "game-peek"),
+                    6 => {
+                        std::thread::spawn(|| {
+                            let _ = crate::deck::mic_toggle();
+                        });
+                        sys::emit_to("main", "hotkey", "mic-mute");
                     }
+                    8 => sys::emit_to("main", "hotkey", "cmd-bar"),
+                    _ => {}
                 }
             }
-            std::thread::sleep(Duration::from_millis(40));
         }
     });
 }

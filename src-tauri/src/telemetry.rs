@@ -794,7 +794,7 @@ fn sample_backdrop_grid(state: &mut TelemetryState, cx: i32, top_y: i32, pill_w:
             }));
         }
 
-        if settings::flag("liquidGlass") {
+        if settings::uses_glass_backdrop() {
             let lock = LAST_RGB.get_or_init(|| Mutex::new(Vec::new()));
             let mut prev = lock.lock().unwrap_or_else(|e| e.into_inner());
             let changed = prev.len() != rgb.len()
@@ -818,7 +818,7 @@ fn sample_ambient(state: &mut TelemetryState) {
     if GAME_ACTIVE.load(SeqCst) || AMBIENT_PAUSED.load(SeqCst) {
         return;
     }
-    if !settings::flag("chameleonGlass") && !settings::flag("liquidGlass") {
+    if !settings::flag("chameleonGlass") && !settings::uses_glass_backdrop() {
         return;
     }
     let Some((cx, top_y, pill_w, pill_h, visible)) = hit::main_bounds_for_ambient() else { return };
@@ -849,9 +849,12 @@ fn sample_ambient(state: &mut TelemetryState) {
             return;
         }
         let old = SelectObject(mdc, HGDIOBJ(bmp.0));
+        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
+        let vleft = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let vtop = GetSystemMetrics(SM_YVIRTUALSCREEN);
         // Sample cleanly right below the compact pill (top_y + 48) so it captures the true window under the pill
-        let sx = (cx - w / 2).max(0);
-        let sy = (top_y + 48).max(0);
+        let sx = (cx - w / 2).max(vleft);
+        let sy = (top_y + 48).max(vtop);
         let ok = BitBlt(mdc, 0, 0, w, h, Some(sdc), sx, sy, SRCCOPY).is_ok();
         let mut bi = BITMAPINFO::default();
         bi.bmiHeader = BITMAPINFOHEADER {

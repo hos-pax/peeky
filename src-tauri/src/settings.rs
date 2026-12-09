@@ -79,13 +79,28 @@ pub fn load() {
 }
 fn save() {
     let text = with(|m| serde_json::to_string(m).unwrap_or_default());
-    let _ = std::fs::write(file(), text);
+    let dst = file();
+    let tmp = dst.with_extension("json.tmp");
+    if std::fs::write(&tmp, &text).is_ok() {
+        if std::fs::rename(&tmp, &dst).is_err() {
+            let _ = std::fs::write(&dst, text);
+            let _ = std::fs::remove_file(&tmp);
+        }
+    } else {
+        let _ = std::fs::write(dst, text);
+    }
 }
 pub fn get(key: &str) -> Value {
     with(|m| m.get(key).cloned().unwrap_or(Value::Null))
 }
 pub fn flag(key: &str) -> bool {
     get(key).as_bool().unwrap_or(false)
+}
+pub fn str_val(key: &str) -> String {
+    get(key).as_str().unwrap_or("").to_string()
+}
+pub fn uses_glass_backdrop() -> bool {
+    flag("liquidGlass") && !matches!(str_val("skin").as_str(), "batman" | "neon")
 }
 pub fn put(key: &str, value: Value) {
     with(|m| m.insert(key.to_string(), value));
@@ -181,8 +196,11 @@ pub fn apply(key: &str, value: &Value) {
         _ if BOOLS.contains(&key) => put(key, value.as_bool().unwrap_or(false).into()),
         _ => return,
     }
-    crate::hit::HOTKEY_WANTED.store(flag("noteHotkey"), std::sync::atomic::Ordering::SeqCst);
-    crate::hit::PERSIAN_HOTKEY_WANTED.store(flag("persianHotkeys"), std::sync::atomic::Ordering::SeqCst);
+    if sys::debug_dir().is_none() {
+        crate::hit::HOTKEY_WANTED.store(flag("noteHotkey"), std::sync::atomic::Ordering::SeqCst);
+        crate::hit::PERSIAN_HOTKEY_WANTED.store(flag("persianHotkeys"), std::sync::atomic::Ordering::SeqCst);
+        crate::hit::notify_hotkey_thread();
+    }
     if matches!(key, "dualMonitors" | "secondaryAlwaysOpen" | "monitorName") {
         crate::hit::on_settings_changed();
     }

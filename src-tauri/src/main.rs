@@ -147,6 +147,9 @@ fn seek(ms: f64) {
 }
 #[tauri::command]
 fn set_volume(v: f64) {
+    if !v.is_finite() {
+        return;
+    }
     poll::send(Cmd::Vol(v.clamp(0.0, 1.0) as f32))
 }
 #[tauri::command]
@@ -195,7 +198,7 @@ fn clip_remove(id: u64) {
 fn clips_clear() {
     clip::clear()
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn copy_text(text: String) -> bool {
     clip::write_text(&text)
 }
@@ -294,7 +297,7 @@ fn open_url(url: String) {
 fn update_check() -> String {
     update::check()
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn update_install() -> bool {
     update::install()
 }
@@ -327,7 +330,7 @@ fn speedo_cmd(cmd: String, id: Option<String>, on: Option<bool>) -> Value {
 fn ocr_done(text: String, conf: f64) {
     ocr::page_answer(text, conf as i32)
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn lyrics_get(key: String, title: String, artist: String, dur_ms: u64, force: Option<bool>) {
     lyrics::fetch_async(&title, &artist, &key, dur_ms, force.unwrap_or(false))
 }
@@ -473,7 +476,7 @@ fn vault_list() -> Value {
 fn vault_generate(len: usize, symbols: bool) -> String {
     store::generate(len, symbols)
 }
-#[tauri::command]
+#[tauri::command(async)]
 /// Returns the new entry's id (0 = it could not be written).
 fn vault_save(site: String, user: String, pass: String) -> u64 {
     let id = store::vault_save(&site, &user, &pass);
@@ -482,7 +485,7 @@ fn vault_save(site: String, user: String, pass: String) -> u64 {
     }
     id
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn vault_edit(id: u64, site: String, user: String) -> bool {
     let ok = store::vault_edit(id, &site, &user);
     if ok {
@@ -500,19 +503,19 @@ fn remember_user(user: &str) {
 fn fg_context() -> Value {
     hit::fg_context()
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn vault_copy(id: u64, what: String) -> bool {
     store::vault_copy(id, &what)
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn copy_secret(text: String) -> bool {
     store::copy_secret(&text)
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn vault_reveal(id: u64) -> Option<String> {
     store::vault_reveal(id)
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn vault_remove(id: u64) -> bool {
     store::vault_remove(id)
 }
