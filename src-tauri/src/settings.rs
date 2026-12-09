@@ -55,6 +55,7 @@ fn defaults() -> Map<String, Value> {
         ("glassClarity", json!("frosted")),
         ("fxLevel", json!("cinema")),
         ("pinnedTools", json!(["cmd", "deck", "mixer", "eyedrop", "mirror", "screenshot", "ocr", "clips", "notes", "mon", "beam", "vault", "watchdog", "timer", "inbox", "settings"])),
+        ("snippets", json!([])),
     ] {
         m.insert(k.into(), v);
     }
@@ -190,6 +191,34 @@ pub fn apply(key: &str, value: &Value) {
                     .take(24)
                     .map(|s| Value::String(s.to_string()))
                     .collect();
+                put(key, Value::Array(clean));
+            }
+        }
+        "snippets" => {
+            if let Some(arr) = value.as_array() {
+                let mut clean: Vec<Value> = Vec::new();
+                let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+                for item in arr {
+                    let Some(obj) = item.as_object() else { continue };
+                    let k = obj
+                        .get("key")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .trim_start_matches(';')
+                        .to_lowercase();
+                    let text = obj.get("text").and_then(|v| v.as_str()).unwrap_or("").trim();
+                    if k.is_empty() || k.len() > 32 || k.chars().any(char::is_whitespace) {
+                        continue;
+                    }
+                    if text.is_empty() || text.len() > 2000 || !seen.insert(k.clone()) {
+                        continue;
+                    }
+                    clean.push(json!({ "key": k, "text": text }));
+                    if clean.len() >= 50 {
+                        break;
+                    }
+                }
                 put(key, Value::Array(clean));
             }
         }

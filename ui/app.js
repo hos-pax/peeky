@@ -384,6 +384,13 @@ function hoverNow() {
     const s = stackEl.getBoundingClientRect();
     inside = x >= s.left - 4 && x <= s.right + 4 && y >= r.bottom && y <= s.bottom + 10;
   }
+  if (!inside && st.force === 'cmd') {
+    const cd = $('#cmd-drop');
+    if (cd && cd.classList.contains('open')) {
+      const c = cd.getBoundingClientRect();
+      inside = x >= c.left - 4 && x <= c.right + 4 && y >= r.bottom && y <= c.bottom + 8;
+    }
+  }
   if (!inside && _.sideN) { const s = side.getBoundingClientRect(); inside = x >= s.left - 8 && x <= s.right + 4 && y >= s.top - 6 && y <= s.bottom + 6; }
   if (inside === st.hover || st.dragOut || st.pillDrag) return false;       // mid-drag the window must not switch to click-through
   st.hover = inside;
@@ -744,7 +751,7 @@ function setStack(open, kind) {
   kind = kind || st.stackKind;
   if (!open || kind !== st.stackKind) stopStackMarquees();
   if (st.stackOpen === open && (!open || kind === st.stackKind)) return;
-  if (st.stackOpen && st.stackKind === 'vault') Q.releaseKeys(true);      // leaving the passwords: the keyboard goes back
+  if (st.stackOpen && (st.stackKind === 'vault' || st.stackKind === 'settings')) Q.releaseKeys(true);      // leaving passwords or snippet inputs: keyboard goes back
   if (open && kind === 'vault') { st.vaultQ = ''; st.vaultSel = 0; stackHead.dataset.kind = ''; }
   if (st.stackOpen && st.stackKind === 'beam' && !(open && kind === 'beam')) if (Q.beamClose) Q.beamClose();
   if (open && kind === 'beam') if (Q.beamOpen) Q.beamOpen();

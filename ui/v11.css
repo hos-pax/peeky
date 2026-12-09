@@ -14,10 +14,37 @@ body.size-wide #island .ib { width: 30px; height: 30px; }
 
 /* Single-Row Full-Width Toolbar Layout (980px window gives plenty of room for all 16+ tools) */
 [data-view="tools"] { gap: 4.5px; padding: 0 9px 0 11px; }
-[data-view="tools"] .ib { width: 24px; height: 24px; margin-left: 0; flex: none; }
+[data-view="tools"] .ib {
+  width: 24px;
+  height: 24px;
+  margin-left: 0;
+  flex: none;
+  transition: transform 0.18s var(--v11-spring), background 0.15s, box-shadow 0.16s, color 0.15s;
+}
 body.size-compact [data-view="tools"] .ib { width: 22px; height: 22px; }
 body.size-wide [data-view="tools"] { gap: 3.5px; }
 body.size-wide [data-view="tools"] .ib { width: 24px; height: 24px; }
+[data-view="tools"].on .ib:hover {
+  transform: translateY(-1.5px) scale(1.16);
+  background: rgba(224, 242, 254, 0.18);
+  color: #fff;
+  box-shadow: 0 3px 12px rgba(56, 189, 248, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+[data-view="tools"].on .ib:has(+ .ib:hover),
+[data-view="tools"].on .ib:hover + .ib {
+  transform: translateY(-0.5px) scale(1.06);
+}
+[data-view="tools"].on .ib:active,
+.v11-chip:active,
+.cm-pill:active,
+.otp-chip:active {
+  transform: scale(0.91);
+}
+body.fx-minimal [data-view="tools"].on .ib:hover,
+body.fx-minimal [data-view="tools"].on .ib:has(+ .ib:hover),
+body.fx-minimal [data-view="tools"].on .ib:hover + .ib {
+  transform: none;
+}
 [data-view="tools"] #t-agent,
 [data-view="tools"] #t-net {
   max-width: 112px;
@@ -180,18 +207,66 @@ body.skin-gotham-carbon #island {
 .cm-pill:hover { background: #38bdf8; color: #041e2e; transform: scale(1.04); }
 .cm-pill.hidden { display: none; }
 
-/* ------------------------------------------------ 6. v11 STACK CARDS (Media Card, Deck, Mixer, Eyedrop, Mirror, Shelf Actions) */
+/* ------------------------------------------------ 6. v11 STACK CARDS (Signature Obsidian-Lumen + Specular Sheen + Autocomplete) */
 .v11-card {
+  position: relative;
+  overflow: hidden;
   width: 100%;
   border-radius: 18px;
   padding: 11px 12px;
-  background: var(--glass-sheen), rgba(11, 14, 22, 0.86);
+  background: var(--glass-sheen), linear-gradient(176deg, rgba(14, 18, 28, 0.90) 0%, rgba(7, 9, 14, 0.96) 100%);
   backdrop-filter: blur(24px) saturate(1.65);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.68),
+    inset 0 0 0 1px rgba(148, 163, 184, 0.16);
   display: flex;
   flex-direction: column;
   gap: 9px;
   color: #fff;
+}
+.v11-card > *,
+.set-card > *,
+.mon-card > *,
+.beam-card > *,
+#cmd-drop > * {
+  position: relative;
+  z-index: 1;
+}
+.v11-card::before,
+.set-card::before,
+.mon-card::before,
+.beam-card::before,
+#cmd-drop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(240px 130px at var(--cx, 50%) var(--cy, 0%), rgba(186, 230, 253, 0.16), rgba(125, 211, 252, 0.05) 46%, transparent 74%);
+  opacity: var(--card-lit, 0);
+  transition: opacity 0.22s ease;
+  pointer-events: none;
+  z-index: 0;
+}
+#stack.open .v11-card {
+  animation: v11CardPop 0.26s var(--v11-spring) both;
+}
+#stack.open .v11-row {
+  animation: v11RowIn 0.20s var(--spring) both;
+  animation-delay: calc(var(--ri, 0) * 14ms);
+}
+body.fx-minimal #stack.open .v11-card,
+body.fx-minimal #stack.open .v11-row {
+  animation: none;
+}
+@keyframes v11CardPop {
+  from { opacity: 0; transform: translateY(-10px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes v11RowIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
 }
 .v11-head {
   display: flex;
@@ -201,7 +276,7 @@ body.skin-gotham-carbon #island {
   font-size: 12px;
   font-weight: 700;
 }
-.v11-sub { font-size: 10.5px; color: rgba(255, 255, 255, 0.56); font-weight: 500; }
+.v11-sub { font-size: 10.5px; color: rgba(255, 255, 255, 0.58); font-weight: 500; }
 .v11-row {
   display: flex;
   align-items: center;
@@ -219,23 +294,44 @@ body.skin-gotham-carbon #island {
   padding: 0 10px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.88);
+  color: rgba(255, 255, 255, 0.90);
   font-size: 11px;
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-  transition: transform 0.16s var(--spring), background 0.15s, color 0.15s;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.11);
+  transition: transform 0.16s var(--spring), background 0.15s, color 0.15s, box-shadow 0.16s;
 }
-.v11-chip:hover { background: rgba(255, 255, 255, 0.18); transform: translateY(-1px); }
-.v11-chip.on { background: var(--c1, #38bdf8); color: #05131f; box-shadow: none; }
+.v11-chip:hover {
+  background: rgba(224, 242, 254, 0.16);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(186, 230, 253, 0.32);
+  transform: translateY(-1px);
+}
+.v11-chip.on {
+  background: linear-gradient(135deg, #e0f2fe 0%, var(--c1, #38bdf8) 100%);
+  color: #04131f;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.80);
+}
 
-/* Expanded Media Card */
+/* Expanded Media Card + Ambient Album Aura */
+.v11-card.mc-card::after {
+  content: "";
+  position: absolute;
+  inset: -20px -10px auto;
+  height: 150px;
+  background:
+    radial-gradient(circle at 18% 28%, color-mix(in oklab, var(--lyr1, #38bdf8) 38%, transparent), transparent 60%),
+    radial-gradient(circle at 84% 22%, color-mix(in oklab, var(--lyr3, #c08cff) 30%, transparent), transparent 58%);
+  opacity: 0.52;
+  pointer-events: none;
+  z-index: 0;
+}
 .mc-top { display: flex; align-items: center; gap: 11px; }
 .mc-art {
   width: 52px;
   height: 52px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.08) center/cover no-repeat;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), 0 0 18px var(--lyr1, rgba(56, 189, 248, 0.35));
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55), 0 0 22px color-mix(in oklab, var(--lyr1, #38bdf8) 55%, transparent), inset 0 0 0 1px rgba(255, 255, 255, 0.22);
   flex: none;
   display: grid;
   place-items: center;
@@ -243,9 +339,9 @@ body.skin-gotham-carbon #island {
 .mc-art svg { width: 22px; height: 22px; opacity: 0.7; }
 .mc-meta { flex: 1; min-width: 0; }
 .mc-title { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mc-artist { font-size: 11px; color: rgba(255, 255, 255, 0.65); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-artist { font-size: 11px; color: rgba(255, 255, 255, 0.68); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #mc-wave { width: 100%; height: 34px; display: block; border-radius: 8px; background: rgba(255, 255, 255, 0.03); }
-.mc-seek-wrap { position: relative; display: flex; align-items: center; gap: 7px; font-size: 10px; color: rgba(255, 255, 255, 0.65); }
+.mc-seek-wrap { position: relative; display: flex; align-items: center; gap: 7px; font-size: 10px; color: rgba(255, 255, 255, 0.68); }
 .mc-track {
   position: relative;
   flex: 1;
@@ -255,7 +351,27 @@ body.skin-gotham-carbon #island {
   cursor: pointer;
   overflow: visible;
 }
-.mc-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--lyr1, #38bdf8), var(--lyr3, #e0f2fe)); width: 0%; pointer-events: none; }
+.mc-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--lyr1, #38bdf8), var(--lyr3, #e0f2fe));
+  box-shadow: 0 0 10px color-mix(in oklab, var(--lyr2, #7dd3fc) 55%, transparent);
+  width: 0%;
+  pointer-events: none;
+}
+.mc-fill::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.9), 0 0 14px var(--lyr2, #38bdf8);
+}
 #mc-hover-t {
   position: absolute;
   top: -22px;
@@ -273,22 +389,28 @@ body.skin-gotham-carbon #island {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px 8px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
+  padding: 7px 9px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   font-size: 11px;
   text-align: center;
 }
-.mc-lyr-box .cur { color: #fff; font-weight: 700; font-size: 12px; }
-.mc-lyr-box .adj { color: rgba(255, 255, 255, 0.45); }
+.mc-lyr-box .cur {
+  color: #fff;
+  font-weight: 700;
+  font-size: 12px;
+  text-shadow: 0 0 12px color-mix(in oklab, var(--lyr2, #7dd3fc) 75%, transparent);
+}
+.mc-lyr-box .adj { color: rgba(255, 255, 255, 0.46); }
 
-/* Range Sliders (Deck Brightness & Mixer) */
+/* Range Sliders (Deck Brightness & Mixer) with Luminous Fill */
 .v11-range {
   -webkit-appearance: none;
   flex: 1;
-  height: 5px;
+  height: 5.5px;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.18);
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.92) 0%, rgba(224, 242, 254, 0.98) var(--pct, 50%), rgba(255, 255, 255, 0.14) var(--pct, 50%));
   outline: none;
   cursor: pointer;
 }
@@ -298,10 +420,13 @@ body.skin-gotham-carbon #island {
   height: 13px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
-  transition: transform 0.12s;
+  box-shadow: 0 0 10px rgba(125, 211, 252, 0.72), 0 1px 4px rgba(0, 0, 0, 0.65);
+  transition: transform 0.12s var(--v11-spring), box-shadow 0.15s;
 }
-.v11-range::-webkit-slider-thumb:hover { transform: scale(1.2); }
+.v11-range::-webkit-slider-thumb:hover {
+  transform: scale(1.22);
+  box-shadow: 0 0 14px rgba(186, 230, 253, 0.95), 0 1px 5px rgba(0, 0, 0, 0.7);
+}
 
 /* Eyedropper Loupe */
 .eye-wrap { display: flex; align-items: center; gap: 12px; }
@@ -354,29 +479,167 @@ body.skin-gotham-carbon #island {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
-/* Matte Stealth Stack Cards in Batman Skin + Thematic Skin Trims */
+/* Matte Stealth Stack Cards in Batman Skin + Cohesive Card & Autocomplete Polish */
+.set-card, .mon-card, .beam-card { position: relative; }
+.set-tabs button.on {
+  box-shadow: 0 2px 12px rgba(224, 242, 254, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+.srow:hover {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.03), rgba(186, 230, 253, 0.045), transparent);
+}
 body.skin-batman .v11-card,
 body.skin-batman #stack .row,
 body.skin-batman #stack .set-card,
 body.skin-batman #stack .mon-card,
-body.skin-batman #stack .beam-card {
+body.skin-batman #stack .beam-card,
+body.skin-batman #cmd-drop {
   background:
-    radial-gradient(rgba(148, 163, 184, .06) 1px, transparent 1px) 0 0 / 5px 5px,
-    linear-gradient(178deg, rgba(11, 14, 21, .95) 0%, rgba(4, 6, 9, .98) 100%);
+    radial-gradient(rgba(148, 163, 184, .065) 1px, transparent 1px) 0 0 / 5px 5px,
+    linear-gradient(178deg, rgba(12, 16, 24, .96) 0%, rgba(4, 6, 10, .99) 100%);
   box-shadow:
-    0 10px 28px rgba(0, 0, 0, .86),
-    inset 0 1px 0 rgba(203, 213, 225, .20),
-    inset 0 0 0 1px rgba(148, 163, 184, .20);
+    0 12px 32px rgba(0, 0, 0, .90),
+    inset 0 1px 0 rgba(226, 232, 240, .24),
+    inset 0 -1px 0 rgba(0, 0, 0, .92),
+    inset 0 0 0 1px rgba(148, 163, 184, .22);
 }
-body.skin-obsidian-gold .v11-card {
+body.skin-obsidian-gold .v11-card,
+body.skin-obsidian-gold #cmd-drop {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(254, 240, 199, 0.28), inset 0 0 0 1px rgba(245, 197, 107, 0.28);
 }
-body.skin-liquid-frost .v11-card {
+body.skin-liquid-frost .v11-card,
+body.skin-liquid-frost #cmd-drop {
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(224, 242, 254, 0.42);
 }
-body.skin-gotham-carbon .v11-card {
+body.skin-gotham-carbon .v11-card,
+body.skin-gotham-carbon #cmd-drop {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(125, 211, 252, 0.24), inset 0 0 0 1px rgba(56, 189, 248, 0.22);
 }
+
+/* ------------------------------------------------ 7. COMMAND BAR LIVE AUTOCOMPLETE DROPDOWN */
+#cmd-drop {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-6px) scale(0.97);
+  width: 452px;
+  max-height: 240px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  border-radius: 18px;
+  padding: 6px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  background: var(--glass-sheen), linear-gradient(176deg, rgba(13, 17, 26, 0.94) 0%, rgba(5, 7, 12, 0.98) 100%);
+  backdrop-filter: blur(22px) saturate(1.55);
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 0 1px rgba(148, 163, 184, 0.18);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.22s var(--v11-spring);
+}
+#cmd-drop::-webkit-scrollbar { display: none; }
+#cmd-drop.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+.cm-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 9px;
+  border-radius: 12px;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.90);
+  transition: background 0.12s, box-shadow 0.12s, transform 0.14s var(--v11-spring);
+  animation: v11RowIn 0.16s var(--spring) both;
+  animation-delay: calc(var(--ci, 0) * 14ms);
+}
+body.fx-minimal .cm-item { animation: none; }
+.cm-item:hover,
+.cm-item.sel {
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.20), rgba(148, 163, 184, 0.10));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(125, 211, 252, 0.36);
+}
+.cm-item:active { transform: scale(0.985); }
+.cm-tag {
+  flex: none;
+  min-width: 52px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(255, 255, 255, 0.10);
+  color: #e0f2fe;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.cm-tag.snip { background: rgba(56, 189, 248, 0.22); color: #bae6fd; box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.40); }
+.cm-tag.calc { background: rgba(52, 211, 153, 0.20); color: #a7f3d0; box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.38); }
+.cm-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.cm-lbl { font-size: 12px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-desc { font-size: 10.5px; color: rgba(255, 255, 255, 0.58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-kbd {
+  flex: none;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: rgba(224, 242, 254, 0.72);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* Quick Snippets Manager in Settings -> Tools */
+.snip-form { display: flex; gap: 5px; width: 100%; align-items: center; }
+.snip-in {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 0;
+  outline: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.snip-in:focus { box-shadow: inset 0 0 0 1.4px rgba(125, 211, 252, 0.65); }
+.snip-in.key { width: 82px; flex: none; }
+.snip-in.val { flex: 1; min-width: 0; }
+.snip-list { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.snip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.snip-key { font-size: 11px; font-weight: 700; color: #7dd3fc; flex: none; }
+.snip-val { flex: 1; min-width: 0; font-size: 11px; color: rgba(255, 255, 255, 0.80); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snip-del {
+  width: 20px; height: 20px; border-radius: 50%; flex: none;
+  color: rgba(255, 255, 255, 0.55); display: grid; place-items: center; font-size: 12px;
+}
+.snip-del:hover { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
 
 /* Razor diagonal specular blade glint inside Batman eye lenses */
 #i-face i.bat-glint::before {

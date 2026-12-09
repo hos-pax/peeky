@@ -55,8 +55,76 @@ const v11State = {
   mcShowLyr: false,
   cmTimer: 0,
   cmLastAction: null,
+  cmItems: [],
+  cmSel: 0,
+  snippets: [],
   pinnedTools: new Set(['cmd', 'deck', 'mixer', 'eyedrop', 'mirror', 'screenshot', 'ocr', 'clips', 'notes', 'mon', 'beam', 'vault', 'watchdog', 'timer', 'inbox', 'settings']),
 };
+
+function syncRangeFill(rng) {
+  if (!rng) return;
+  const mn = Number(rng.min) || 0;
+  const mx = Number(rng.max) || 100;
+  const val = Number(rng.value) || 0;
+  const pct = mx > mn ? ((val - mn) / (mx - mn)) * 100 : 0;
+  rng.style.setProperty('--pct', Math.max(0, Math.min(100, pct)).toFixed(1) + '%');
+}
+
+function triggerCopySpark(label) {
+  Q.sfx.tick();
+  if (Q.pillGleam) Q.pillGleam(true);
+  if ((st.settings?.fxLevel || 'cinema') !== 'minimal' && Q.spawnEdgeSweep) Q.spawnEdgeSweep(0.75, false);
+  if (label) Q.flash(label);
+}
+
+function cleanSnippets(arr) {
+  if (!Array.isArray(arr)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const it of arr) {
+    if (!it || typeof it !== 'object') continue;
+    const k = String(it.key || '').trim().replace(/^;+/, '').toLowerCase();
+    const text = String(it.text || '').trim();
+    if (!k || k.length > 32 || /\s/.test(k) || !text || text.length > 2000 || seen.has(k)) continue;
+    seen.add(k);
+    out.push({ key: k, text });
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
+function saveSnippets(nextArr) {
+  const clean = cleanSnippets(nextArr);
+  v11State.snippets = clean;
+  if (st.settings) st.settings.snippets = clean;
+  B.setSetting('snippets', clean);
+  return clean;
+}
+
+function setupCardSheen(container) {
+  if (!container) return;
+  let lastCard = null, lastCx = -999, lastCy = -999;
+  container.addEventListener('pointermove', (e) => {
+    const card = e.target.closest('.v11-card, .set-card, .mon-card, .beam-card, #cmd-drop');
+    if (lastCard && lastCard !== card) {
+      lastCard.style.setProperty('--card-lit', '0');
+      lastCx = -999; lastCy = -999;
+    }
+    lastCard = card;
+    if (!card) return;
+    const r = card.getBoundingClientRect();
+    const cx = e.clientX - r.left, cy = e.clientY - r.top;
+    if (Math.hypot(cx - lastCx, cy - lastCy) < 3) return;
+    lastCx = cx; lastCy = cy;
+    card.style.setProperty('--cx', cx.toFixed(1) + 'px');
+    card.style.setProperty('--cy', cy.toFixed(1) + 'px');
+    card.style.setProperty('--card-lit', '1');
+  });
+  container.addEventListener('pointerleave', () => {
+    if (lastCard) { lastCard.style.setProperty('--card-lit', '0'); lastCard = null; }
+    lastCx = -999; lastCy = -999;
+  });
+}
 
 // ================================================================ PILLAR 1: SDF smin LIQUID MERGE, BATMAN v2 & PRISMATIC RIM
 function sdfRoundBox(px, py, cx, cy, hw, hh, r) {
@@ -261,7 +329,7 @@ function renderMediaCard() {
   $('#stack-clear').classList.add('hidden');
   const m = st.media;
   const card = document.createElement('div');
-  card.className = 'v11-card';
+  card.className = 'v11-card mc-card';
 
   const top = document.createElement('div');
   top.className = 'mc-top';
@@ -443,9 +511,10 @@ async function renderMixer() {
     return;
   }
 
-  for (const app of list.slice(0, 7)) {
+  list.slice(0, 7).forEach((app, idx) => {
     const row = document.createElement('div');
     row.className = 'v11-row';
+    row.style.setProperty('--ri', String(idx));
     const ic = document.createElement('div');
     ic.className = 'ic plain';
     ic.style.width = '18px';
@@ -465,6 +534,7 @@ async function renderMixer() {
     slider.min = '0';
     slider.max = '100';
     slider.value = String(app.vol ?? 100);
+    syncRangeFill(slider);
 
     const pct = document.createElement('span');
     pct.style.cssText = 'width:32px;text-align:right;font-size:11px;font-variant-numeric:tabular-nums';
@@ -476,6 +546,7 @@ async function renderMixer() {
     mbtn.textContent = app.muted ? 'Muted' : 'Mute';
 
     slider.addEventListener('input', () => {
+      syncRangeFill(slider);
       const v = Number(slider.value);
       pct.textContent = v + '%';
       clearTimeout(mixerDebounce.get(app.pid));
@@ -491,7 +562,7 @@ async function renderMixer() {
 
     row.append(ic, nm, slider, pct, mbtn);
     card.appendChild(row);
-  }
+  });
 }
 
 function updateMicBadge(muted) {
@@ -509,10 +580,188 @@ B.onMic((m) => {
   Q.showHud('mic', m.muted ? 'Microphone Muted' : 'Microphone Live', m.name || '', 1900, m.muted ? 'red pop' : 'green pop');
 });
 
-// ================================================================ PILLAR 3: COMMAND BAR (Alt+Space)
+// ================================================================ PILLAR 3: COMMAND BAR + LIVE AUTOCOMPLETE + QUICK SNIPPETS
+const cmdDrop = $('#cmd-drop');
+const CMD_CATALOG = [
+  { key: 'deck', tag: 'PANEL', lbl: 'Quick Control Deck', desc: 'Brightness, Keep Awake, Mic, BT battery', fill: 'deck', kbd: 'run' },
+  { key: 'mixer', tag: 'AUDIO', lbl: 'Per-App Audio Mixer', desc: 'Volume & mute per running application', fill: 'mixer', kbd: 'run' },
+  { key: 'pick', tag: 'COLOR', lbl: 'Screen Eyedropper', desc: 'Live 11x magnifier · HEX / RGB / HSL', fill: 'pick', kbd: 'run' },
+  { key: 'mirror', tag: 'CAM', lbl: 'Webcam Mirror Peek', desc: 'Quick camera check with ring light', fill: 'mirror', kbd: 'run' },
+  { key: 'tm 25', tag: 'TIMER', lbl: 'Focus Timer (tm <mins>)', desc: 'Start 25m countdown (e.g. tm 15, tm 45)', fill: 'tm 25', kbd: 'tm 25' },
+  { key: 'caff 1h', tag: 'AWAKE', lbl: 'Keep Awake (caff <30m|1h|∞|off>)', desc: 'Prevent display & system sleep', fill: 'caff 1h', kbd: 'caff' },
+  { key: 'mute', tag: 'MIC', lbl: 'Toggle Microphone Mute', desc: 'Mute / unmute active capture device', fill: 'mute', kbd: 'toggle' },
+  { key: 'desk', tag: 'DESK', lbl: 'Toggle Desktop Icons', desc: 'Show or hide desktop icons instantly', fill: 'desk', kbd: 'toggle' },
+  { key: 'clean', tag: 'WATCH', lbl: 'Clean Temp Files', desc: 'Safe temp & cache purge via Watchdog', fill: 'clean', kbd: 'purge' },
+  { key: 'bright 80', tag: 'DISP', lbl: 'Display Brightness (bright <0-100>)', desc: 'Set primary monitor DDC/CI or backlight', fill: 'bright 80', kbd: '0-100' },
+  { key: 'tr ', tag: 'TRANS', lbl: 'Translate En ⇄ Fa (tr <text>)', desc: 'Instant translation & copy on Enter', fill: 'tr ', kbd: 'tr' },
+  { key: ';add', tag: 'SNIP', lbl: 'Add Quick Snippet (;add <key> <text>)', desc: 'Save reusable text copied in 1 keystroke', fill: ';add ', kbd: ';add' },
+];
+
+function renderCmdDrop(items) {
+  v11State.cmItems = Array.isArray(items) ? items.slice(0, 6) : [];
+  if (v11State.cmSel >= v11State.cmItems.length) v11State.cmSel = 0;
+  if (!cmdDrop) return;
+  cmdDrop.textContent = '';
+  const show = v11State.cmItems.length > 0 && st.force === 'cmd';
+  cmdDrop.classList.toggle('open', show);
+  if (!show) return;
+  v11State.cmItems.forEach((it, idx) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.role = 'option';
+    row.className = 'cm-item' + (idx === v11State.cmSel ? ' sel' : '');
+    row.style.setProperty('--ci', String(idx));
+    const tag = document.createElement('span');
+    tag.className = 'cm-tag' + (it.kind === 'snip' ? ' snip' : it.kind === 'calc' ? ' calc' : '');
+    tag.textContent = it.tag || 'CMD';
+    const main = document.createElement('span');
+    main.className = 'cm-main';
+    const lbl = document.createElement('span');
+    lbl.className = 'cm-lbl';
+    lbl.dir = 'auto';
+    lbl.textContent = it.lbl;
+    const desc = document.createElement('span');
+    desc.className = 'cm-desc';
+    desc.dir = 'auto';
+    desc.textContent = it.desc || '';
+    main.append(lbl, desc);
+    row.append(tag, main);
+    if (it.kbd) {
+      const k = document.createElement('span');
+      k.className = 'cm-kbd';
+      k.textContent = it.kbd;
+      row.appendChild(k);
+    }
+    row.addEventListener('mousedown', (e) => e.preventDefault());
+    row.addEventListener('mouseenter', () => {
+      if (v11State.cmSel === idx) return;
+      v11State.cmSel = idx;
+      [...cmdDrop.children].forEach((ch, ci) => ch.classList.toggle('sel', ci === idx));
+    });
+    row.addEventListener('click', (e) => {
+      e.preventDefault();
+      executeCmdItem(it);
+    });
+    cmdDrop.appendChild(row);
+  });
+}
+
+function updateCmdSel(delta) {
+  const n = v11State.cmItems.length;
+  if (!n) return;
+  v11State.cmSel = (v11State.cmSel + delta + n) % n;
+  if (!cmdDrop) return;
+  [...cmdDrop.children].forEach((ch, ci) => {
+    const on = ci === v11State.cmSel;
+    ch.classList.toggle('sel', on);
+    if (on && ch.scrollIntoView) ch.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function updateCmdSuggestions(raw, evalItem) {
+  const q = String(raw || '').trim();
+  const low = q.toLowerCase();
+  const out = [];
+  if (evalItem) out.push(evalItem);
+
+  const snips = v11State.snippets || [];
+  if (!q) {
+    for (const s of snips.slice(0, 3)) {
+      out.push({ kind: 'snip', tag: ';' + s.key, lbl: s.text, desc: 'اسنیپت سریع · Enter برای کپی فوری', fill: ';' + s.key, snip: s, kbd: 'copy' });
+    }
+    for (const c of CMD_CATALOG.slice(0, snips.length ? 4 : 6)) {
+      out.push({ kind: 'cmd', ...c, cmd: c.fill });
+    }
+    v11State.cmSel = 0;
+    renderCmdDrop(out);
+    return;
+  }
+
+  if (low.startsWith(';')) {
+    const addM = /^;add\s+(\S+)\s+([\s\S]+)$/i.exec(q);
+    if (addM) {
+      const sk = addM[1].replace(/^;+/, '').toLowerCase();
+      const sv = addM[2].trim();
+      out.push({ kind: 'snip', tag: 'SAVE', lbl: `ذخیره ;${sk}`, desc: sv, addSnip: { key: sk, text: sv }, fill: q, kbd: 'Enter' });
+      v11State.cmSel = 0;
+      renderCmdDrop(out);
+      return;
+    }
+    const delM = /^;del\s+(\S+)$/i.exec(q);
+    if (delM) {
+      const sk = delM[1].replace(/^;+/, '').toLowerCase();
+      out.push({ kind: 'snip', tag: 'DEL', lbl: `حذف ;${sk}`, desc: 'حذف از اسنیپت‌های ذخیره‌شده', delSnip: sk, fill: q, kbd: 'Enter' });
+      v11State.cmSel = 0;
+      renderCmdDrop(out);
+      return;
+    }
+    const sq = low.slice(1);
+    for (const s of snips) {
+      if (!sq || s.key.includes(sq) || s.text.toLowerCase().includes(sq)) {
+        out.push({ kind: 'snip', tag: ';' + s.key, lbl: s.text, desc: 'Enter یا کلیک برای کپی', fill: ';' + s.key, snip: s, kbd: 'copy' });
+      }
+    }
+    if (!out.length) {
+      out.push({ kind: 'snip', tag: 'TIP', lbl: 'افزودن: ;add mail name@example.com', desc: 'یا حذف با ;del mail · همچنین در Settings → Tools', fill: ';add ', kbd: 'template' });
+    }
+    v11State.cmSel = 0;
+    renderCmdDrop(out);
+    return;
+  }
+
+  for (const s of snips) {
+    if (s.key.includes(low) || s.text.toLowerCase().includes(low)) {
+      out.push({ kind: 'snip', tag: ';' + s.key, lbl: s.text, desc: 'اسنیپت سریع · Enter برای کپی', fill: ';' + s.key, snip: s, kbd: 'copy' });
+    }
+  }
+  for (const c of CMD_CATALOG) {
+    if (c.key.toLowerCase().includes(low) || c.lbl.toLowerCase().includes(low) || c.desc.toLowerCase().includes(low)) {
+      out.push({ kind: 'cmd', ...c, cmd: c.fill });
+    }
+  }
+  v11State.cmSel = 0;
+  renderCmdDrop(out);
+}
+
+async function executeCmdItem(it) {
+  if (!it) return false;
+  if (it.addSnip) return runCmdAction(`;add ${it.addSnip.key} ${it.addSnip.text}`);
+  if (it.delSnip) return runCmdAction(`;del ${it.delSnip}`);
+  if (it.snip) {
+    B.copy(it.snip.text);
+    closeCmdBar();
+    triggerCopySpark('کپی شد: ;' + it.snip.key);
+    return true;
+  }
+  if (it.copy) {
+    B.copy(it.copy);
+    closeCmdBar();
+    triggerCopySpark('Copied: ' + String(it.copy).slice(0, 28));
+    return true;
+  }
+  if (it.cmd) {
+    if (it.cmd.endsWith(' ')) {
+      const inp = $('#cm-in');
+      if (inp) { inp.value = it.cmd; inp.focus(); updateCmdSuggestions(it.cmd); }
+      return true;
+    }
+    return runCmdAction(it.cmd);
+  }
+  if (it.fill && $('#cm-in')) {
+    const inp = $('#cm-in');
+    inp.value = it.fill;
+    inp.focus();
+    updateCmdSuggestions(it.fill);
+    return true;
+  }
+  return false;
+}
+
 function closeCmdBar() {
   const inp = $('#cm-in');
   if (st.force === 'cmd') st.force = null;
+  if (cmdDrop) cmdDrop.classList.remove('open');
+  v11State.cmItems = [];
   if (st.typing) {
     st.typing = false;
     if (inp) inp.blur();
@@ -538,6 +787,7 @@ function openCmdBar() {
     if (resEl) resEl.classList.add('hidden');
     v11State.cmLastAction = null;
   }
+  updateCmdSuggestions('');
   B.setTyping(true, true).then(() => {
     setTimeout(() => {
       if (st.force === 'cmd' && inp) inp.focus();
@@ -552,6 +802,39 @@ async function runCmdAction(raw) {
   const q = raw.trim();
   const low = q.toLowerCase();
   if (!q) return false;
+
+  const addSn = /^;add\s+(\S+)\s+([\s\S]+)$/i.exec(q);
+  if (addSn) {
+    const sk = addSn[1].replace(/^;+/, '').toLowerCase();
+    const sv = addSn[2].trim();
+    if (!sk || !sv) return false;
+    const next = [{ key: sk, text: sv }, ...(v11State.snippets || []).filter((s) => s.key !== sk)];
+    saveSnippets(next);
+    closeCmdBar();
+    triggerCopySpark('Snippet saved: ;' + sk);
+    return true;
+  }
+  const delSn = /^;del\s+(\S+)$/i.exec(q);
+  if (delSn) {
+    const sk = delSn[1].replace(/^;+/, '').toLowerCase();
+    const before = (v11State.snippets || []).length;
+    const next = (v11State.snippets || []).filter((s) => s.key !== sk);
+    saveSnippets(next);
+    closeCmdBar();
+    Q.flash(next.length < before ? 'Snippet removed: ;' + sk : 'Snippet not found');
+    return true;
+  }
+  if (low.startsWith(';')) {
+    const sk = low.slice(1).trim();
+    const hit = (v11State.snippets || []).find((s) => s.key === sk)
+      || (v11State.snippets || []).find((s) => s.key.startsWith(sk));
+    if (hit) {
+      B.copy(hit.text);
+      closeCmdBar();
+      triggerCopySpark('کپی شد: ;' + hit.key);
+      return true;
+    }
+  }
 
   if (low === 'deck') { closeCmdBar(); st.holdUntil = Date.now() + 8000; Q.setStack(true, 'deck'); return true; }
   if (low === 'mixer') { closeCmdBar(); st.holdUntil = Date.now() + 8000; Q.setStack(true, 'mixer'); return true; }
@@ -599,7 +882,7 @@ async function runCmdAction(raw) {
   if (v11State.cmLastAction && v11State.cmLastAction.copy) {
     B.copy(v11State.cmLastAction.copy);
     closeCmdBar();
-    Q.flash('Copied: ' + v11State.cmLastAction.copy.slice(0, 28));
+    triggerCopySpark('Copied: ' + v11State.cmLastAction.copy.slice(0, 28));
     return true;
   }
   return false;
@@ -613,10 +896,30 @@ if (cmRes) cmRes.addEventListener('click', () => { if (cmIn) runCmdAction(cmIn.v
 if (cmIn) {
   cmIn.addEventListener('keydown', async (e) => {
     if (e.key === 'Escape') { e.preventDefault(); closeCmdBar(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); updateCmdSel(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); updateCmdSel(-1); }
+    else if (e.key === 'Tab') {
+      const sel = v11State.cmItems[v11State.cmSel];
+      if (sel && sel.fill) {
+        e.preventDefault();
+        cmIn.value = sel.fill;
+        updateCmdSuggestions(sel.fill);
+      }
+    }
     else if (e.key === 'Enter') {
       e.preventDefault();
-      const ran = await runCmdAction(cmIn.value);
-      if (!ran && cmIn.value.trim()) {
+      let ran = false;
+      const val = cmIn.value.trim();
+      const sel = v11State.cmItems[v11State.cmSel];
+      if (/^;(?:add|del)\b/i.test(val) || v11State.cmLastAction) {
+        ran = await runCmdAction(cmIn.value);
+      }
+      if (!ran && sel) {
+        ran = await executeCmdItem(sel);
+      } else if (!ran) {
+        ran = await runCmdAction(cmIn.value);
+      }
+      if (!ran && val) {
         cmRes.textContent = 'دستور نامعتبر';
         cmRes.classList.remove('hidden');
         Q.render();
@@ -627,7 +930,7 @@ if (cmIn) {
     clearTimeout(v11State.cmTimer);
     v11State.cmLastAction = null;
     const val = cmIn.value.trim();
-    if (!val) { cmRes.classList.add('hidden'); return; }
+    if (!val) { cmRes.classList.add('hidden'); updateCmdSuggestions(''); return; }
 
     const low = val.toLowerCase();
     const quickHints = { deck: 'Open Quick Deck', mixer: 'Per-App Audio Mixer', pick: 'Screen Eyedropper', mirror: 'Webcam Mirror', mute: 'Toggle Mic Mute', desk: 'Toggle Desktop Icons', clean: 'Clean Temp Files' };
@@ -635,6 +938,14 @@ if (cmIn) {
       cmRes.textContent = quickHints[low] || `Run: ${val}`;
       cmRes.classList.remove('hidden');
       v11State.cmLastAction = { run: true };
+      updateCmdSuggestions(val);
+      Q.render();
+      return;
+    }
+
+    if (low.startsWith(';')) {
+      cmRes.classList.add('hidden');
+      updateCmdSuggestions(val);
       Q.render();
       return;
     }
@@ -642,12 +953,14 @@ if (cmIn) {
     if (/^tr\s+.+/.test(low)) {
       cmRes.textContent = 'در حال ترجمه…';
       cmRes.classList.remove('hidden');
+      updateCmdSuggestions(val);
       v11State.cmTimer = setTimeout(async () => {
         const res = await B.cmdTranslate(val.slice(3));
         if (cmIn.value.trim() !== val) return;
         if (res && res.ok) {
           cmRes.textContent = res.translated;
           v11State.cmLastAction = { copy: res.translated };
+          updateCmdSuggestions(val, { kind: 'calc', tag: 'TR', lbl: res.translated, desc: 'Enter برای کپی ترجمه', copy: res.translated, kbd: 'copy' });
         } else {
           cmRes.textContent = res?.error || 'Offline';
           v11State.cmLastAction = null;
@@ -657,6 +970,7 @@ if (cmIn) {
       return;
     }
 
+    updateCmdSuggestions(val);
     v11State.cmTimer = setTimeout(async () => {
       const res = await B.cmdEval(val);
       if (cmIn.value.trim() !== val) return;
@@ -664,6 +978,7 @@ if (cmIn) {
         cmRes.textContent = '= ' + res.result;
         cmRes.classList.remove('hidden');
         v11State.cmLastAction = { copy: String(res.result) };
+        updateCmdSuggestions(val, { kind: 'calc', tag: '=', lbl: String(res.result), desc: res.detail || 'Enter برای کپی نتیجه', copy: String(res.result), kbd: 'copy' });
       } else {
         cmRes.classList.add('hidden');
         v11State.cmLastAction = null;
@@ -710,9 +1025,10 @@ async function renderDeck() {
 
   // 1. Monitor DDC/CI Brightness
   if (Array.isArray(displays) && displays.length) {
-    for (const d of displays.slice(0, 2)) {
+    displays.slice(0, 2).forEach((d, idx) => {
       const row = document.createElement('div');
       row.className = 'v11-row';
+      row.style.setProperty('--ri', String(idx));
       const lbl = document.createElement('span');
       lbl.dir = 'auto';
       lbl.style.cssText = 'width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:600';
@@ -723,18 +1039,20 @@ async function renderDeck() {
       rng.min = '0';
       rng.max = '100';
       rng.value = String(d.value);
+      syncRangeFill(rng);
       const val = document.createElement('span');
       val.style.cssText = 'width:32px;text-align:right;font-size:11px';
       val.textContent = d.value + '%';
       let t = 0;
       rng.addEventListener('input', () => {
+        syncRangeFill(rng);
         val.textContent = rng.value + '%';
         clearTimeout(t);
         t = setTimeout(() => B.deckBrightnessSet(d.key, Number(rng.value)), 70);
       });
       row.append(lbl, rng, val);
       card.appendChild(row);
-    }
+    });
   } else {
     const noB = document.createElement('div');
     noB.className = 'v11-sub';
@@ -1121,8 +1439,7 @@ if (otpBtn) {
     const code = otpBtn.dataset.code;
     if (!code) return;
     B.copy(code);
-    Q.sfx.tick();
-    Q.flash('2FA Copied: ' + code);
+    triggerCopySpark('2FA Copied: ' + code);
     otpBtn.classList.add('hidden');
   });
 }
@@ -1133,6 +1450,8 @@ window.__v11 = {
   openCmdBar,
   closeCmdBar,
   runCmdAction,
+  executeCmdItem,
+  saveSnippets,
   batRadar: triggerBatRadar,
   batSonar: triggerBatSonar,
   batGlint: triggerBatGlint,
@@ -1141,6 +1460,10 @@ window.__v11 = {
   onSettings(s) {
     if (Array.isArray(s.pinnedTools)) {
       v11State.pinnedTools = new Set(s.pinnedTools);
+    }
+    if (Array.isArray(s.snippets)) {
+      v11State.snippets = cleanSnippets(s.snippets);
+      if (st.force === 'cmd') updateCmdSuggestions(cmIn ? cmIn.value : '');
     }
     applyPinnedTools();
   },
@@ -1171,6 +1494,70 @@ window.__v11 = {
     }
     wrap.appendChild(chips);
     pane.appendChild(wrap);
+
+    // Quick Snippets Manager (;key in Command Bar)
+    const sw = document.createElement('div');
+    sw.className = 'srow tall';
+    sw.innerHTML = '<div class="lbl"><b>Quick Snippets (;key)</b><span>تایپ ; در Command Bar یا افزودن با ;add</span></div>';
+    const form = document.createElement('div');
+    form.className = 'snip-form';
+    const kIn = document.createElement('input');
+    kIn.className = 'snip-in key';
+    kIn.maxLength = 24;
+    kIn.placeholder = 'نام (mail)';
+    const vIn = document.createElement('input');
+    vIn.className = 'snip-in val';
+    vIn.dir = 'auto';
+    vIn.placeholder = 'متن آماده برای کپی سریع...';
+    const addB = document.createElement('button');
+    addB.className = 'go';
+    addB.textContent = 'Add';
+    for (const inp of [kIn, vIn]) {
+      inp.addEventListener('pointerdown', () => Q.holdKeys(() => inp.focus()));
+      inp.addEventListener('focus', () => Q.holdKeys());
+    }
+    const doAdd = () => {
+      const sk = kIn.value.trim().replace(/^;+/, '').toLowerCase();
+      const sv = vIn.value.trim();
+      if (!sk || /\s/.test(sk) || !sv) return;
+      const next = [{ key: sk, text: sv }, ...(v11State.snippets || []).filter((x) => x.key !== sk)];
+      saveSnippets(next);
+      Q.sfx.tick();
+      Q.renderStack();
+    };
+    addB.addEventListener('click', doAdd);
+    vIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
+    form.append(kIn, vIn, addB);
+    sw.appendChild(form);
+
+    const listEl = document.createElement('div');
+    listEl.className = 'snip-list';
+    for (const item of (v11State.snippets || [])) {
+      const r = document.createElement('div');
+      r.className = 'snip-row';
+      const kb = document.createElement('span');
+      kb.className = 'snip-key';
+      kb.textContent = ';' + item.key;
+      const vt = document.createElement('span');
+      vt.className = 'snip-val';
+      vt.dir = 'auto';
+      vt.textContent = item.text;
+      vt.title = 'Click to copy';
+      vt.style.cursor = 'pointer';
+      vt.addEventListener('click', () => { B.copy(item.text); triggerCopySpark('کپی شد: ;' + item.key); });
+      const db = document.createElement('button');
+      db.className = 'snip-del';
+      db.title = 'Remove snippet';
+      db.textContent = '×';
+      db.addEventListener('click', () => {
+        saveSnippets((v11State.snippets || []).filter((x) => x.key !== item.key));
+        Q.renderStack();
+      });
+      r.append(kb, vt, db);
+      listEl.appendChild(r);
+    }
+    sw.appendChild(listEl);
+    pane.appendChild(sw);
   },
   onNotif(n) {
     if (st.skin === 'batman') { triggerBatRadar(); triggerBatSonar(); }
@@ -1320,4 +1707,6 @@ window.__v11 = {
 };
 
 applyPinnedTools();
+setupCardSheen(stackList);
+setupCardSheen(cmdDrop);
 })();
