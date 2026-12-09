@@ -1,5 +1,5 @@
 // Synced song lyrics client (LRCLIB) using native Win32 Urlmon + local JSON cache.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
