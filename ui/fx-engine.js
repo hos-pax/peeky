@@ -1182,7 +1182,7 @@ function glSetChroma(rgb, luma) {
   glChG = clamp((rgb[1] || 0) / 255, 0, 1);
   glChB = clamp((rgb[2] || 0) / 255, 0, 1);
   glLuma = clamp(Number(luma) || 0.2, 0, 1);
-  if (wantsGlass()) glPoke(420);
+  if (wantsGlass()) glPoke(300);
 }
 function initGlassGL() {
   if (!glassC) return;
@@ -1369,7 +1369,7 @@ function glUploadBackdrop(m) {
     glCtx.bindTexture(glCtx.TEXTURE_2D, glTex);
     glCtx.pixelStorei(glCtx.UNPACK_ALIGNMENT, 1);
     glCtx.texImage2D(glCtx.TEXTURE_2D, 0, glCtx.RGB, m.w, m.h, 0, glCtx.RGB, glCtx.UNSIGNED_BYTE, arr);
-    glPoke(460);
+    glPoke(320);
   } catch { /* ignore malformed backdrop chunk */ }
 }
 function glassActive() {

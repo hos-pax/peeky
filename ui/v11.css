@@ -26,7 +26,7 @@ body.size-wide [data-view="tools"] .ib { width: 24px; height: 24px; }
   white-space: nowrap;
 }
 
-body.clarity-oled #island {
+body.clarity-oled:not(.skin-batman) #island {
   background: rgba(2, 3, 6, 0.96);
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
