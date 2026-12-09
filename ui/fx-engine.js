@@ -1521,6 +1521,7 @@ function frameBody(t) {
     }
   }
   if (window.__v11 && window.__v11.onFrame) window.__v11.onFrame(t, dt, { playing, bass: _.bass, energy: _.energy, levels, pillBox });
+  if (playing && !st.pillDrag && !_.mergePullActive && !hasTopFx) return 28;
   return 0;
 }
 

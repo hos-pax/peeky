@@ -222,6 +222,8 @@ function render() {
   island.classList.toggle('dropping', dragging());
   if (dragging() && _.cur === 'idle') Q.emote('gulp', 450);
   if (st.tucked) {
+    stopAllMarquees();
+    if (rescueBarAnim) { rescueBarAnim.cancel(); rescueBarAnim = null; }
     island.classList.remove('lyric-mode', 'lyr-glide');
     _.lastMediaW = 0;
     if (island.dataset.w !== 'tuck') { island.dataset.w = 'tuck'; island.style.width = '56px'; window.qazi.setPillWidth(0); }
@@ -244,6 +246,9 @@ function render() {
     if (v === 'media') if (Q.syncLyricLine) Q.syncLyricLine(false);
     if (Q.glPoke) Q.glPoke(540);
   }
+  if (_.cur !== 'hud') stopMarquee($('#h-text'));
+  if (_.cur !== 'notif') stopMarquee($('#n-body'));
+  if (_.cur !== 'rescue' && rescueBarAnim) { rescueBarAnim.cancel(); rescueBarAnim = null; }
   document.body.classList.toggle('bat-idle', st.skin === 'batman' && _.cur === 'idle' && !st.tucked);
   const isLyrMode = _.cur === 'media' && !st.tucked && !!$('.meta')?.classList.contains('has-lyric');
   island.classList.toggle('lyric-mode', isLyrMode);
@@ -298,6 +303,7 @@ setInterval(() => {
 // ------------------------------------------------------------ cursor: coalesced hover, specular rim, eye gaze, shake dizzy & drag detection
 let shakeLastX = 0, shakeDir = 0, shakeFlips = 0, shakeFirstT = 0, cursorInsideNear = false;
 let lastDown = 0, lostClicks = 0, pressTrack = null;
+let lastLx = '', lastLy = '', lastBatRy = '', lastBatRx = '', lastMx = '', lastMy = '';
 window.qazi.onCursor(({ x, y }) => {
   st.cx = x; st.cy = y;
   if (pressTrack && !st.pillDrag && !st.typing && !st.dragOut) {
@@ -311,36 +317,37 @@ window.qazi.onCursor(({ x, y }) => {
     }
   }
   const cowlEl = $('#i-cowl');
-  if (!st.pillDrag && !_.mergePullActive && !st.tucked) {
+  let nextLx = '0px', nextLy = '0px', nextBatRy = '0deg', nextBatRx = '0deg';
+  if (!st.pillDrag && !_.mergePullActive && !st.tucked && _.cur === 'idle') {
     const dxG = x - pillBox.cx, dyG = y - pillBox.cy, dG = Math.hypot(dxG, dyG);
     const k = dG < 420 && dG > 1 ? Math.min(1, dG / 120) : 0;
     const edgeBias = (st.dualMonitors && Math.abs(dxG) > 320) ? Math.sign(dxG) * 1.8 : 0;
-    face.style.setProperty('--lx', (k ? dxG / dG * 2.4 * k : edgeBias).toFixed(2) + 'px');
-    face.style.setProperty('--ly', (k ? dyG / dG * 1.6 * k : 0).toFixed(2) + 'px');
-    if (cowlEl) {
-      if (st.skin === 'batman' && _.cur === 'idle' && k > 0) {
-        cowlEl.style.setProperty('--bat-ry', ((dxG / dG) * 6.5 * k).toFixed(2) + 'deg');
-        cowlEl.style.setProperty('--bat-rx', ((-dyG / dG) * 5.0 * k).toFixed(2) + 'deg');
-      } else {
-        cowlEl.style.setProperty('--bat-ry', '0deg');
-        cowlEl.style.setProperty('--bat-rx', '0deg');
-      }
+    nextLx = (k ? dxG / dG * 2.4 * k : edgeBias).toFixed(2) + 'px';
+    nextLy = (k ? dyG / dG * 1.6 * k : 0).toFixed(2) + 'px';
+    if (cowlEl && st.skin === 'batman' && k > 0) {
+      nextBatRy = ((dxG / dG) * 6.5 * k).toFixed(2) + 'deg';
+      nextBatRx = ((-dyG / dG) * 5.0 * k).toFixed(2) + 'deg';
     }
-  } else if (cowlEl) {
-    cowlEl.style.setProperty('--bat-ry', '0deg');
-    cowlEl.style.setProperty('--bat-rx', '0deg');
+  }
+  if (nextLx !== lastLx) { lastLx = nextLx; face.style.setProperty('--lx', nextLx); }
+  if (nextLy !== lastLy) { lastLy = nextLy; face.style.setProperty('--ly', nextLy); }
+  if (cowlEl) {
+    if (nextBatRy !== lastBatRy) { lastBatRy = nextBatRy; cowlEl.style.setProperty('--bat-ry', nextBatRy); }
+    if (nextBatRx !== lastBatRx) { lastBatRx = nextBatRx; cowlEl.style.setProperty('--bat-rx', nextBatRx); }
   }
   if (!st.tucked) {
     const r = pillBox;
-    if (r.width > 10) {
-      const mx = clamp((x - r.left) / r.width, 0, 1);
-      const my = clamp((y - r.top) / r.height, 0, 1);
-      island.style.setProperty('--mx', (mx * 100).toFixed(1) + '%');
-      island.style.setProperty('--my', (my * 100).toFixed(1) + '%');
-      if (Q.glSetMouse) Q.glSetMouse(mx, my);
-    }
     const dx = x - r.cx, dy = y - r.cy;
     cursorInsideNear = Math.hypot(dx, dy) < 260;
+    if (cursorInsideNear && r.width > 10) {
+      const mx = clamp((x - r.left) / r.width, 0, 1);
+      const my = clamp((y - r.top) / r.height, 0, 1);
+      const nextMx = (mx * 100).toFixed(1) + '%';
+      const nextMy = (my * 100).toFixed(1) + '%';
+      if (nextMx !== lastMx) { lastMx = nextMx; island.style.setProperty('--mx', nextMx); }
+      if (nextMy !== lastMy) { lastMy = nextMy; island.style.setProperty('--my', nextMy); }
+      if (Q.glSetMouse) Q.glSetMouse(mx, my);
+    }
     if (cursorInsideNear) wakeVisuals();
     if (_.cur === 'idle' && st.face === 'eyes' && !st.pillDrag && !_.mergePullActive && Math.hypot(dx, dy) < 170) {
       const mx = x - shakeLastX;
@@ -428,13 +435,23 @@ function flash(text, color) {
 // ------------------------------------------------------------ scrolling text
 // A line that does not fit travels to its end and back, forever, so it can be read in full.
 // Returns how long one pass takes (ms), or 0 when the text already fits.
+const activeMarquees = new Set();
 function stopMarquee(box) {
+  if (!box) return;
   if (box._anim) { box._anim.cancel(); box._anim = null; }
   box.classList.remove('mq-on');
+  activeMarquees.delete(box);
+}
+function stopAllMarquees(keepBox) {
+  for (const b of [...activeMarquees]) {
+    if (b !== keepBox) stopMarquee(b);
+  }
 }
 function startMarquee(box, brisk) {
   stopMarquee(box);
-  if (_.prefersReducedMotion) return 0;
+  if (!box || st.tucked || !box.isConnected || _.prefersReducedMotion) return 0;
+  const vw = box.closest('.view');
+  if (vw && !vw.classList.contains('on')) return 0;
   const inner = box.firstElementChild;
   if (!inner || box.scrollWidth - box.clientWidth < 6) return 0;
   box.classList.add('mq-on');
@@ -449,6 +466,7 @@ function startMarquee(box, brisk) {
     { transform: 'translateX(0)', offset: 0 }, { transform: 'translateX(0)', offset: pause / D },
     { transform: to, offset: 1 - pause / D }, { transform: to, offset: 1 },
   ], { duration: D, iterations: Infinity, direction: 'alternate', easing: 'linear' });
+  activeMarquees.add(box);
   return pass + pause;
 }
 
@@ -650,7 +668,13 @@ function setClips(list) {
 window.qazi.onClips(setClips);
 window.qazi.clipsGet().then(setClips);
 
+function stopStackMarquees() {
+  for (const b of [...activeMarquees]) {
+    if (b.id !== 'h-text' && b.id !== 'n-body') stopMarquee(b);
+  }
+}
 function renderStack() {
+  stopStackMarquees();
   stackList.textContent = '';
   stackList.classList.toggle('panel', ['settings', 'beam', 'mon', 'media-card', 'mixer', 'deck', 'eyedrop', 'mirror', 'watchdog', 'lyrics'].includes(st.stackKind));
   if (st.stackKind !== 'vault' && stackHead.dataset.kind) { stackHead.textContent = ''; stackHead.dataset.kind = ''; stackHead.classList.remove('on'); }
@@ -717,6 +741,7 @@ let freshT = 0;
 function setStack(open, kind) {
   kind = kind || st.stackKind;
   if (st.stackOpen === open && (!open || kind === st.stackKind)) return;
+  if (!open || kind !== st.stackKind) stopStackMarquees();
   if (st.stackOpen && st.stackKind === 'vault') Q.releaseKeys(true);      // leaving the passwords: the keyboard goes back
   if (open && kind === 'vault') { st.vaultQ = ''; st.vaultSel = 0; stackHead.dataset.kind = ''; }
   if (st.stackOpen && st.stackKind === 'beam' && !(open && kind === 'beam')) if (Q.beamClose) Q.beamClose();
@@ -1052,7 +1077,7 @@ window.qazi.onHelper((m) => {
     }
     if (firstOpen) {
       Q.pillGleam(true); Q.spawnEdgeSweep(0.95, false);
-      if (typeof sfx.tick === 'function') Q.sfx.tick();
+      if (Q.sfx && typeof Q.sfx.tick === 'function') Q.sfx.tick();
       Q.emote('curious', 1600);
     }
     render();
