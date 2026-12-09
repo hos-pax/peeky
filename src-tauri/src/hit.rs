@@ -586,19 +586,19 @@ fn finish_merge_into_main(main_mon: &MonInfo, impact: f64) {
 
 /// A text field opened or closed on the pill. While one is open the window is an ordinary focusable window.
 pub fn set_typing(label: &str, on: bool, restore: bool) -> serde_json::Value {
-    let mut ctx = json!({});
+    let fg = unsafe { GetForegroundWindow() };
+    let fg_raw = fg.0 as isize;
+    let mut record_fg = false;
     let info = {
         let mut slots = SLOTS.lock().unwrap();
+        let fg_is_island = !fg.0.is_null() && slots.iter().any(|o| o.hwnd_raw == fg_raw);
         slots.iter_mut().find(|s| s.label == label).map(|s| {
             let h = slot_hwnd(s.hwnd_raw);
             let old_typing = s.typing;
             if on {
-                unsafe {
-                    let fg = GetForegroundWindow();
-                    if !is_island_hwnd(fg) {
-                        s.prev_fg = fg.0 as isize;
-                        ctx = context_of(fg);
-                    }
+                if !fg.0.is_null() && !fg_is_island {
+                    s.prev_fg = fg_raw;
+                    record_fg = true;
                 }
                 s.typing = true;
                 s.interactive = true;
@@ -617,6 +617,7 @@ pub fn set_typing(label: &str, on: bool, restore: bool) -> serde_json::Value {
             }
         })
     };
+    let ctx = if record_fg { unsafe { context_of(fg) } } else { json!({}) };
     if let Some((h, interactive, typing, prev_raw, changed)) = info {
         if sys::debug_dir().is_none() {
             unsafe {
