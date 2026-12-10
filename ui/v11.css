@@ -67,7 +67,7 @@ body.fx-minimal * { transition-duration: 0.08s !important; }
 
 /* 18ms tool icon stagger entrance when hovering into tray */
 [data-view="tools"].on .ib:not(.hidden) {
-  animation: v11ToolIn 0.32s var(--spring) both;
+  animation: v11ToolIn 0.32s var(--spring) backwards;
   animation-delay: calc(var(--ti, 0) * 18ms);
 }
 body.fx-minimal [data-view="tools"].on .ib:not(.hidden) { animation: none; }
@@ -250,10 +250,10 @@ body.skin-gotham-carbon #island {
   z-index: 0;
 }
 #stack.open .v11-card {
-  animation: v11CardPop 0.28s var(--fluid-spring, var(--v11-spring)) both;
+  animation: v11CardPop 0.28s var(--fluid-spring, var(--v11-spring)) backwards;
 }
 #stack.open .v11-row {
-  animation: v11RowIn 0.22s var(--fluid-spring, var(--spring)) both;
+  animation: v11RowIn 0.22s var(--fluid-spring, var(--spring)) backwards;
   animation-delay: calc(var(--ri, 0) * 14ms);
 }
 body.fx-minimal #stack.open .v11-card,
@@ -567,7 +567,7 @@ body.fx-minimal #cmd-drop.open { animation: none; }
   text-align: left;
   color: rgba(255, 255, 255, 0.90);
   transition: background 0.12s, box-shadow 0.12s, transform 0.14s var(--v11-spring);
-  animation: v11RowIn 0.18s var(--fluid-spring, var(--spring)) both;
+  animation: v11RowIn 0.18s var(--fluid-spring, var(--spring)) backwards;
   animation-delay: calc(var(--ci, 0) * 14ms);
 }
 body.fx-minimal #cmd-drop { filter: none !important; }

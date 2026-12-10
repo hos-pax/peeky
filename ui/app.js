@@ -283,10 +283,10 @@ function render() {
   if (island.dataset.w !== String(w) || (st.tucked === false && island.dataset.w === 'tuck')) {
     const dw = Math.abs(w - prevPillW);
     prevPillW = w;
-    if (dw >= 40 && !_.prefersReducedMotion && (st.settings?.fxLevel || 'cinema') !== 'minimal' && !(st.skin === 'batman' && _.cur === 'idle')) {
+    if (dw >= 65 && !(isLyrMode && prevCur === 'media') && !_.prefersReducedMotion && (st.settings?.fxLevel || 'cinema') !== 'minimal' && !(st.skin === 'batman' && _.cur === 'idle')) {
       island.classList.add('mblur-x');
       clearTimeout(mblurPulseT);
-      mblurPulseT = setTimeout(() => island.classList.remove('mblur-x'), 150);
+      mblurPulseT = setTimeout(() => island.classList.remove('mblur-x'), 135);
     }
     island.dataset.w = w;
     island.style.width = w + 'px';

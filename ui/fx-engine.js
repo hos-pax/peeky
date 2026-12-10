@@ -1524,10 +1524,13 @@ function frameBody(t) {
     const curW = island.getBoundingClientRect().width || pillBox.width || 84;
     const velX = prevIslandW > 0 ? (curW - prevIslandW) / Math.max(0.008, dt) : 0;
     prevIslandW = curW;
-    if (Math.abs(velX) > 220 && slipstreams.length < 10) {
+    if (Math.abs(velX) > 165 && slipstreams.length < 10) {
       const sVel = clamp(Math.abs(velX) * 0.025, 6, 18);
       pushSlipstream(velX >= 0 ? sVel : -sVel, 0, false);
       pushSlipstream(velX >= 0 ? -sVel : sVel, 0, false);
+      if (Math.abs(velX) > 260 && dragEchoes.length < 3 && _.cur !== 'media') {
+        pushMotionEcho(velX >= 0 ? sVel : -sVel, 0, false);
+      }
     }
   } else {
     prevIslandW = 0;
