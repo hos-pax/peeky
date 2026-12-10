@@ -213,7 +213,16 @@ function triggerBatGlint() {
     void el.offsetWidth;
     el.classList.add('bat-glint');
   });
-  v11State.batGlintTimer = setTimeout(() => eyes.forEach((el) => el.classList.remove('bat-glint')), 620);
+  const cowl = $('#i-cowl');
+  if (cowl) {
+    cowl.classList.remove('bat-armor-glint');
+    void cowl.offsetWidth;
+    cowl.classList.add('bat-armor-glint');
+  }
+  v11State.batGlintTimer = setTimeout(() => {
+    eyes.forEach((el) => el.classList.remove('bat-glint'));
+    if (cowl) cowl.classList.remove('bat-armor-glint');
+  }, 650);
 }
 
 function triggerBatSurge() {
@@ -222,7 +231,16 @@ function triggerBatSurge() {
   face.classList.remove('bat-surge');
   void face.offsetWidth;
   face.classList.add('bat-surge');
-  v11State.batSurgeTimer = setTimeout(() => face.classList.remove('bat-surge'), 700);
+  const cowl = $('#i-cowl');
+  if (cowl) {
+    cowl.classList.remove('bat-armor-glint');
+    void cowl.offsetWidth;
+    cowl.classList.add('bat-armor-glint');
+  }
+  v11State.batSurgeTimer = setTimeout(() => {
+    face.classList.remove('bat-surge');
+    if (cowl) cowl.classList.remove('bat-armor-glint');
+  }, 700);
 }
 
 function triggerBatRadar() {
@@ -250,27 +268,48 @@ function drawBatSonarFrame(t) {
     return;
   }
   const elapsed = performance.now() - v11State.batSonarAt;
-  if (elapsed > 680) {
+  if (elapsed > 740) {
     v11State.batSonarAt = 0;
     v11State.batSonarCleared = true;
     return;
   }
   if (!fxG) return;
-  const p = elapsed / 680;
+  const p = elapsed / 740;
   const pb = Q.getPillBox();
   const cx = pb.cx || 490;
   const cy = pb.cy || 26;
   fxG.save();
-  for (let ring = 0; ring < 2; ring++) {
-    const rp = Math.max(0, p - ring * 0.16);
+  for (let ring = 0; ring < 3; ring++) {
+    const rp = Math.max(0, p - ring * 0.13);
     if (rp <= 0 || rp >= 1) continue;
-    const rad = 18 + rp * 74;
-    const alpha = (1 - rp) * (ring === 0 ? 0.55 : 0.32);
+    const ease = 1 - Math.pow(1 - rp, 2.4);
+    const rad = 16 + ease * 82;
+    const alpha = Math.pow(1 - rp, 1.3) * (ring === 0 ? 0.62 : ring === 1 ? 0.36 : 0.20);
+    // Motion-blurred trailing bloom + sharp wavefront
+    fxG.beginPath();
+    fxG.arc(cx, cy, rad - 3.5, 0, Math.PI * 2);
+    fxG.strokeStyle = `rgba(56, 189, 248, ${(alpha * 0.38).toFixed(3)})`;
+    fxG.lineWidth = 4.5;
+    fxG.stroke();
+
     fxG.beginPath();
     fxG.arc(cx, cy, rad, 0, Math.PI * 2);
-    fxG.strokeStyle = `rgba(125, 211, 252, ${alpha.toFixed(3)})`;
-    fxG.lineWidth = 1.6 - rp * 0.9;
+    fxG.strokeStyle = `rgba(186, 230, 253, ${alpha.toFixed(3)})`;
+    fxG.lineWidth = 1.7 - rp * 0.85;
     fxG.stroke();
+  }
+  // Tactical corner tick arcs on primary sweep
+  const tp = Math.min(1, p * 1.15);
+  if (tp > 0 && tp < 1) {
+    const rArc = 24 + (1 - Math.pow(1 - tp, 2)) * 68;
+    const aArc = (1 - tp) * 0.55;
+    fxG.strokeStyle = `rgba(224, 242, 254, ${aArc.toFixed(3)})`;
+    fxG.lineWidth = 1.4;
+    for (const ang of [-0.65, 0.65, Math.PI - 0.65, Math.PI + 0.65]) {
+      fxG.beginPath();
+      fxG.arc(cx, cy, rArc, ang - 0.18, ang + 0.18);
+      fxG.stroke();
+    }
   }
   fxG.restore();
 }

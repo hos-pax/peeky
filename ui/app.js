@@ -122,7 +122,7 @@ const fWeek = new Intl.DateTimeFormat('en-GB', { weekday: 'short' });
 const CALENDARS = ['gregorian', 'shamsi', 'shamsi-fa', 'both'];
 const rmMq = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
 const _ = {
-  cur: 'idle', lastMediaW: 0, sideN: null,
+  cur: 'idle', lastMediaW: 0, sideN: null, morphUntil: 0,
   idleSettled: false, tuckSettled: false, lastTopCleared: false,
   prefersReducedMotion: !!(rmMq && rmMq.matches),
   lookNow: null, lookDrawn: 'sky', skyA: 0, aura: null,
@@ -285,6 +285,7 @@ function render() {
     const vw = window.innerWidth || 980;
     pillBox.width = w; pillBox.left = (vw - w) * 0.5; pillBox.right = pillBox.left + w; pillBox.cx = vw * 0.5;
     window.qazi.setPillWidth(w);
+    _.morphUntil = performance.now() + 420;
     wakeVisuals();
     if (_.sideN) placeSide(w);
   }

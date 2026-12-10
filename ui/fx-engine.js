@@ -1104,7 +1104,7 @@ function drawTopFx(t, dt) {
     }
   }
 
-  // 9) Kinetic Lyric Prismatic Floating Motes on line transitions
+  // 9) Kinetic Lyric Prismatic Motion-Blurred Streaks on line transitions
   for (let i = lyricMotes.length - 1; i >= 0; i--) {
     const m = lyricMotes[i];
     m.life -= dt * m.fade;
@@ -1113,18 +1113,28 @@ function drawTopFx(t, dt) {
     m.vy *= Math.exp(-1.8 * dt);
     if (m.life <= 0) { lyricMotes.splice(i, 1); continue; }
     const a = Math.sin(clamp(m.life, 0, 1) * Math.PI);
+    const spd = Math.hypot(m.vx, m.vy);
+    const tx = m.x - (spd > 1 ? (m.vx / spd) * Math.min(16, spd * 0.14) : 0);
+    const ty = m.y - (spd > 1 ? (m.vy / spd) * Math.min(16, spd * 0.14) : 0);
     f.save();
     f.globalAlpha = a * 0.92;
-    f.fillStyle = m.col;
+    f.strokeStyle = m.col;
     f.shadowColor = m.col;
-    f.shadowBlur = 9;
+    f.shadowBlur = 10;
+    f.lineWidth = m.r * (0.7 + 0.5 * a) * 1.45;
+    f.lineCap = 'round';
     f.beginPath();
-    f.arc(m.x, m.y, m.r * (0.65 + 0.45 * a), 0, Math.PI * 2);
+    f.moveTo(tx, ty);
+    f.lineTo(m.x, m.y);
+    f.stroke();
+    f.fillStyle = '#ffffff';
+    f.beginPath();
+    f.arc(m.x, m.y, m.r * 0.45, 0, Math.PI * 2);
     f.fill();
     f.restore();
   }
 
-  // 10) Expanding Bat-Wing & Batarang Silhouette Morph Burst (wide transitions only)
+  // 10) Expanding Bat-Wing & Batarang Silhouette Morph Burst with 3-Sample Velocity Motion Blur
   for (let i = batSwarms.length - 1; i >= 0; i--) {
     const b = batSwarms[i];
     b.life -= dt * b.fade;
@@ -1134,27 +1144,44 @@ function drawTopFx(t, dt) {
     b.rot += b.vr * dt;
     if (b.life <= 0) { batSwarms.splice(i, 1); continue; }
     const a = Math.pow(clamp(b.life, 0, 1), 1.15);
+    const bob = Math.sin(t * 0.018 + (b.phase || 0)) * 3.5;
+    const flap = b.sz * (0.76 + 0.34 * Math.sin(t * 0.026 + (b.phase || 0)));
+    const drawBatPath = () => {
+      f.beginPath();
+      f.moveTo(0, -3.5);
+      f.lineTo(1.6, -5.2); f.lineTo(2.5, -2.5);
+      f.bezierCurveTo(5, -2.5, 8.5, -5.0, 12.5, -4.0);
+      f.bezierCurveTo(9.5, -1.2, 9.2, 1.2, 10.2, 2.5);
+      f.quadraticCurveTo(6.2, 1.0, 4.5, 3.8);
+      f.quadraticCurveTo(2.2, 1.8, 0, 5.2);
+      f.quadraticCurveTo(-2.2, 1.8, -4.5, 3.8);
+      f.quadraticCurveTo(-6.2, 1.0, -10.2, 2.5);
+      f.bezierCurveTo(-9.2, 1.2, -9.5, -1.2, -12.5, -4.0);
+      f.bezierCurveTo(-8.5, -5.0, -5, -2.5, -2.5, -2.5);
+      f.lineTo(-1.6, -5.2);
+      f.closePath();
+    };
+    const ghosts = [[3, 0.07], [2, 0.15], [1, 0.28]];
+    for (const [k, ga] of ghosts) {
+      f.save();
+      f.translate(b.x - b.vx * k * 0.014, b.y + bob - b.vy * k * 0.014);
+      f.rotate(b.rot);
+      f.scale(b.sz, flap);
+      f.globalAlpha = a * ga;
+      f.fillStyle = 'rgba(125, 211, 252, 0.55)';
+      drawBatPath();
+      f.fill();
+      f.restore();
+    }
     f.save();
-    f.translate(b.x, b.y + Math.sin(t * 0.018 + (b.phase || 0)) * 3.5);
+    f.translate(b.x, b.y + bob);
     f.rotate(b.rot);
-    f.scale(b.sz, b.sz * (0.76 + 0.34 * Math.sin(t * 0.026 + (b.phase || 0))));
-    f.globalAlpha = a * 0.94;
+    f.scale(b.sz, flap);
+    f.globalAlpha = a * 0.95;
     f.fillStyle = '#090c12';
-    f.strokeStyle = 'rgba(219, 234, 254, 0.72)';
-    f.lineWidth = 0.9;
-    f.beginPath();
-    f.moveTo(0, -3.5);
-    f.lineTo(1.6, -5.2); f.lineTo(2.5, -2.5);
-    f.bezierCurveTo(5, -2.5, 8.5, -5.0, 12.5, -4.0);
-    f.bezierCurveTo(9.5, -1.2, 9.2, 1.2, 10.2, 2.5);
-    f.quadraticCurveTo(6.2, 1.0, 4.5, 3.8);
-    f.quadraticCurveTo(2.2, 1.8, 0, 5.2);
-    f.quadraticCurveTo(-2.2, 1.8, -4.5, 3.8);
-    f.quadraticCurveTo(-6.2, 1.0, -10.2, 2.5);
-    f.bezierCurveTo(-9.2, 1.2, -9.5, -1.2, -12.5, -4.0);
-    f.bezierCurveTo(-8.5, -5.0, -5, -2.5, -2.5, -2.5);
-    f.lineTo(-1.6, -5.2);
-    f.closePath();
+    f.strokeStyle = 'rgba(224, 242, 254, 0.80)';
+    f.lineWidth = 0.95;
+    drawBatPath();
     f.fill();
     f.stroke();
     f.restore();
@@ -1417,6 +1444,18 @@ function drawGlassGL(t, dt) {
 }
 
 let idleFrames = 0, lastT = 0, lastPaint = 0, lastLyrSyncT = 0;
+const mblurXG = $('#mblur-x-g');
+const barSmooth = new Float32Array(24);
+let prevIslandW = 0, mblurAmt = 0, mblurOn = false;
+function clearMotionBlur() {
+  if (mblurOn) {
+    mblurOn = false;
+    mblurAmt = 0;
+    island.classList.remove('mblur');
+    if (mblurXG) mblurXG.setAttribute('stdDeviation', '0 0');
+  }
+  prevIslandW = 0;
+}
 function frame(t) {
   const wait = frameBody(t);
   if (wait > 0) setTimeout(() => requestAnimationFrame(frame), wait);
@@ -1425,6 +1464,7 @@ function frame(t) {
 function frameBody(t) {
   const playing = st.media.playing && Q.musicOn();
   const v11Active = !!(window.__v11 && window.__v11.hasActiveFx && window.__v11.hasActiveFx());
+  const morphing = t < (_.morphUntil || 0);
   const hasTopFx = !!(dragEchoes.length || edgeSweeps.length || slipstreams.length || impactBlooms.length || portalSlits.length || lyricMotes.length || batSwarms.length || st.pillDrag || _.mergePullActive || v11Active);
   const plain = st.skin === 'black' || st.skin === 'neon';
   const look = !plain ? st.skin : playing && st.visuals && st.react ? 'sky' : null;
@@ -1440,8 +1480,9 @@ function frameBody(t) {
   const skySettled = Math.abs(targetSkyA - _.skyA) < 0.01;
   island.classList.toggle('sky', _.skyA > 0.4);
   if (Q.paintSeek) Q.paintSeek();
-  if (_.cur === 'media' && playing && t - lastLyrSyncT > 34) { lastLyrSyncT = t; if (Q.syncLyricLine) Q.syncLyricLine(false); }
+  if (_.cur === 'media' && playing && t - lastLyrSyncT > 16) { lastLyrSyncT = t; if (Q.syncLyricLine) Q.syncLyricLine(false); }
   if (st.tucked) {
+    clearMotionBlur();
     if (!_.tuckSettled) {
       _.tuckSettled = true;
       drawAura(t, 0, false);
@@ -1457,10 +1498,11 @@ function frameBody(t) {
   _.tuckSettled = false;
 
   const hasGlass = glassActive();
-  const glAwake = hasGlass && (playing || t < _.glActiveUntil || hasTopFx || st.pillDrag || _.mergePullActive);
-  const batAwake = _.lookNow === 'batman' && (playing || hasTopFx || st.pillDrag || (_.cur !== 'idle' && t < _.glActiveUntil));
+  const glAwake = hasGlass && (playing || t < _.glActiveUntil || hasTopFx || st.pillDrag || _.mergePullActive || morphing);
+  const batAwake = _.lookNow === 'batman' && (playing || hasTopFx || st.pillDrag || (_.cur !== 'idle' && t < _.glActiveUntil) || morphing);
   const animatedScene = !!(_.aura || (_.skyA > 0.05 && ['aurora', 'nebula', 'reactor', 'ember', 'crystal'].includes(_.lookNow))) && !_.prefersReducedMotion && st.hover;
-  if (!playing && _.energy < 0.004 && !hasTopFx && !glAwake && !batAwake && skySettled && !animatedScene) {
+  if (!playing && _.energy < 0.004 && !hasTopFx && !glAwake && !batAwake && skySettled && !animatedScene && !morphing) {
+    clearMotionBlur();
     if (!_.idleSettled) {
       _.idleSettled = true;
       drawLook(t, 0, false);
@@ -1474,13 +1516,37 @@ function frameBody(t) {
     lastT = t;
     return 240;
   }
-  if (!playing && _.energy < 0.004 && !hasTopFx && !glAwake && !batAwake) {
+  if (!playing && _.energy < 0.004 && !hasTopFx && !glAwake && !batAwake && !morphing) {
+    clearMotionBlur();
     const gap = (_.aura ? 28 : 48) - (t - lastPaint);
     if (gap > 0) return Math.max(4, gap);
   }
   _.idleSettled = false;
   idleFrames = 0; _.lastTopCleared = false;
-  const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t; lastPaint = t;
+  const dt = Math.min(0.05, Math.max(0.004, (t - lastT) / 1000)); lastT = t; lastPaint = t;
+
+  // Real velocity-driven horizontal directional motion blur on fast width morphs & drags
+  if (morphing || st.pillDrag || _.mergePullActive) {
+    const curW = island.getBoundingClientRect().width || pillBox.width || 84;
+    const velX = prevIslandW > 0 ? Math.abs(curW - prevIslandW) / Math.max(0.008, dt) : 0;
+    prevIslandW = curW;
+    const dragVel = (st.pillDrag || _.mergePullActive) ? _.liveDragMag * 460 : 0;
+    const fxOff = (st.settings?.fxLevel === 'minimal') || _.prefersReducedMotion || (st.skin === 'batman' && _.cur === 'idle' && !st.pillDrag);
+    const targetBlur = fxOff ? 0 : clamp((velX + dragVel) * 0.0044, 0, 3.6);
+    mblurAmt += (targetBlur - mblurAmt) * Math.min(1, dt * 28);
+    if (mblurAmt >= 0.35 && mblurXG) {
+      if (!mblurOn) { mblurOn = true; island.classList.add('mblur'); }
+      mblurXG.setAttribute('stdDeviation', mblurAmt.toFixed(2) + ' 0');
+    } else if (mblurOn) {
+      mblurOn = false;
+      mblurAmt = 0;
+      island.classList.remove('mblur');
+      if (mblurXG) mblurXG.setAttribute('stdDeviation', '0 0');
+    }
+  } else {
+    clearMotionBlur();
+  }
+
   sampleLevels(t, playing);
   drawGlassGL(t, dt);
 
@@ -1514,14 +1580,18 @@ function frameBody(t) {
       bg.addColorStop(0.5, '#ffffff');
       bg.addColorStop(1, l1);
       barsG.fillStyle = bg;
+      barsG.shadowColor = l3;
+      barsG.shadowBlur = 6;
     }
     for (let i = 0; i < n; i++) {
-      const v = clamp(levels[1 + i * 4] * 1.5, 0.14, 1), bh = v * (h - 4);
+      const raw = clamp(levels[1 + i * 4] * 1.55, 0.14, 1);
+      barSmooth[i] += (raw - barSmooth[i]) * Math.min(1, dt * (raw > barSmooth[i] ? 24 : 10));
+      const bh = barSmooth[i] * (h - 4);
       barsG.beginPath(); barsG.roundRect(x0 + i * (bw + gap), (h - bh) / 2, bw, bh, 3); barsG.fill();
     }
+    barsG.shadowBlur = 0;
   }
   if (window.__v11 && window.__v11.onFrame) window.__v11.onFrame(t, dt, { playing, bass: _.bass, energy: _.energy, levels, pillBox });
-  if (playing && !st.pillDrag && !_.mergePullActive && !hasTopFx) return 28;
   return 0;
 }
 
