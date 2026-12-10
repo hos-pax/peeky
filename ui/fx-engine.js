@@ -1473,6 +1473,7 @@ function frameBody(t) {
   if (_.cur === 'media' && playing && t - lastLyrSyncT > 32) { lastLyrSyncT = t; if (Q.syncLyricLine) Q.syncLyricLine(false); }
   if (st.tucked) {
     prevIslandW = 0;
+    island.classList.remove('mblur-x', 'mblur-drag');
     if (!_.tuckSettled) {
       _.tuckSettled = true;
       drawAura(t, 0, false);
@@ -1493,6 +1494,7 @@ function frameBody(t) {
   const animatedScene = !!(_.aura || (_.skyA > 0.05 && ['aurora', 'nebula', 'reactor', 'ember', 'crystal'].includes(_.lookNow))) && !_.prefersReducedMotion && st.hover;
   if (!playing && _.energy < 0.004 && !hasTopFx && !glAwake && !batAwake && skySettled && !animatedScene && !morphing) {
     prevIslandW = 0;
+    island.classList.remove('mblur-drag');
     if (!_.idleSettled) {
       _.idleSettled = true;
       drawLook(t, 0, false);
@@ -1515,7 +1517,9 @@ function frameBody(t) {
   idleFrames = 0; _.lastTopCleared = false;
   const dt = Math.min(0.05, Math.max(0.004, (t - lastT) / 1000)); lastT = t; lastPaint = t;
 
-  // Directional velocity edge streaks on fast width morphs (zero SVG readback)
+  // Directional velocity edge streaks on fast width morphs & drag blur
+  const dragBlur = !!(st.pillDrag && _.liveDragMag > 0.25 && (st.settings?.fxLevel || 'cinema') !== 'minimal' && !_.prefersReducedMotion);
+  island.classList.toggle('mblur-drag', dragBlur);
   if (morphing && (st.settings?.fxLevel || 'cinema') !== 'minimal' && !_.prefersReducedMotion && !(st.skin === 'batman' && _.cur === 'idle')) {
     const curW = island.getBoundingClientRect().width || pillBox.width || 84;
     const velX = prevIslandW > 0 ? (curW - prevIslandW) / Math.max(0.008, dt) : 0;

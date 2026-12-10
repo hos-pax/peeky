@@ -208,7 +208,7 @@ function updateTuck() {
   const lyrBtn = $('#b-lyr');
   if (lyrBtn) lyrBtn.classList.toggle('active', !!(st.stackOpen && st.stackKind === 'lyrics'));
 }
-let lyrGlideT = 0;
+let lyrGlideT = 0, prevPillW = 84, mblurPulseT = 0;
 function render() {
   // nothing closes while a file is on its way out, while typing, or right after it was opened from the tray / a shortcut
   const now = Date.now(), away = !st.hover && !st.dragOut && !st.typing && now > st.holdUntil;
@@ -224,6 +224,8 @@ function render() {
   if (st.tucked) {
     stopAllMarquees();
     if (rescueBarAnim) { rescueBarAnim.cancel(); rescueBarAnim = null; }
+    clearTimeout(mblurPulseT);
+    island.classList.remove('mblur-x', 'mblur-drag');
     island.classList.remove('lyric-mode', 'lyr-glide');
     _.lastMediaW = 0;
     if (island.dataset.w !== 'tuck') { island.dataset.w = 'tuck'; island.style.width = '56px'; window.qazi.setPillWidth(0); }
@@ -279,6 +281,13 @@ function render() {
   pillBox.top = targetTop; pillBox.height = targetH; pillBox.bottom = targetTop + targetH; pillBox.cy = targetTop + targetH * 0.5;
 
   if (island.dataset.w !== String(w) || (st.tucked === false && island.dataset.w === 'tuck')) {
+    const dw = Math.abs(w - prevPillW);
+    prevPillW = w;
+    if (dw >= 40 && !_.prefersReducedMotion && (st.settings?.fxLevel || 'cinema') !== 'minimal' && !(st.skin === 'batman' && _.cur === 'idle')) {
+      island.classList.add('mblur-x');
+      clearTimeout(mblurPulseT);
+      mblurPulseT = setTimeout(() => island.classList.remove('mblur-x'), 150);
+    }
     island.dataset.w = w;
     island.style.width = w + 'px';
     glow.style.width = w + 50 + 'px'; glow.style.marginLeft = -(w + 50) / 2 + 'px';

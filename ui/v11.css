@@ -72,8 +72,8 @@ body.fx-minimal * { transition-duration: 0.08s !important; }
 }
 body.fx-minimal [data-view="tools"].on .ib:not(.hidden) { animation: none; }
 @keyframes v11ToolIn {
-  from { opacity: 0; transform: translateY(3px) scale(0.84); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; transform: translateY(5px) scale(0.80, 1.12); filter: blur(3.5px); }
+  to { opacity: 1; transform: none; filter: none; }
 }
 
 /* Beat-Reactive Prismatic Rim (disabled on Batman idle to keep cowl 100% transparent) */
@@ -261,11 +261,12 @@ body.fx-minimal #stack.open .v11-row {
   animation: none;
 }
 @keyframes v11CardPop {
-  from { opacity: 0; transform: translateY(-10px) scale(0.95, 1.03); filter: blur(3px); }
-  to { opacity: 1; transform: scale(1, 1); filter: none; }
+  0% { opacity: 0; transform: translateY(-14px) scale(0.92, 1.07); filter: blur(5.5px); }
+  58% { filter: blur(1px); }
+  100% { opacity: 1; transform: none; filter: none; }
 }
 @keyframes v11RowIn {
-  from { opacity: 0; transform: translateY(4px) scale(0.985); filter: blur(1.5px); }
+  from { opacity: 0; transform: translateY(6px) scale(0.96, 1.04); filter: blur(3.5px); }
   to { opacity: 1; transform: none; filter: none; }
 }
 .v11-head {
@@ -547,7 +548,11 @@ body.skin-gotham-carbon #cmd-drop {
   opacity: 1;
   pointer-events: auto;
   transform: translateX(-50%) translateY(0) scale(1);
-  animation: viewFocusIn 0.20s ease-out;
+  animation: cmdDropBlur 0.24s var(--fluid-spring, var(--v11-spring));
+}
+@keyframes cmdDropBlur {
+  0% { opacity: 0; transform: translateX(-50%) translateY(-12px) scale(0.94, 1.06); filter: blur(5.5px); }
+  100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1, 1); filter: none; }
 }
 #cmd-drop:not(.open) * { animation: none !important; }
 body.fx-minimal #cmd-drop.open { animation: none; }

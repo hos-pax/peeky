@@ -8,7 +8,7 @@
 </head>
 <body>
 <div id="glow"></div>
-<svg width="0" height="0" style="position:absolute"><filter id="goo-f"><feGaussianBlur in="SourceGraphic" stdDeviation="3.2"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9"/></filter></svg>
+<svg width="0" height="0" style="position:absolute"><filter id="goo-f"><feGaussianBlur in="SourceGraphic" stdDeviation="3.2"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9"/></filter><filter id="mblur-x" x="-16%" y="-8%" width="132%" height="116%"><feGaussianBlur in="SourceGraphic" stdDeviation="5.5 0"/></filter><filter id="mblur-y" x="-8%" y="-16%" width="116%" height="132%"><feGaussianBlur in="SourceGraphic" stdDeviation="0 4.5"/></filter></svg>
 <canvas id="goo" width="980" height="96"></canvas>
 <canvas id="fx" width="980" height="110"></canvas>
 
