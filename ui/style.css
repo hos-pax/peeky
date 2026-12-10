@@ -59,7 +59,6 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     inset 0 0 0 1px rgba(255, 255, 255, .17);
   transition: width .34s var(--fluid-spring), height .30s var(--fluid-spring), border-radius .30s var(--fluid-spring), transform .26s var(--fluid-spring), box-shadow .20s ease, opacity .16s ease;
 }
-#island.mblur { filter: url(#mblur-x); }
 #island.lyric-mode {
   transition: width .54s var(--lyr-width-curve), height .30s var(--fluid-spring), border-radius .30s var(--fluid-spring), transform .26s var(--fluid-spring), box-shadow .26s ease, opacity .16s ease;
 }
@@ -178,11 +177,18 @@ body.bright-under #island {
 .view {
   position: absolute; top: 0; left: 50%; height: var(--h);
   display: flex; align-items: center; gap: 8px; padding: 0 6px; white-space: nowrap;
-  opacity: 0; transform: translateX(-50%) scale(.93); filter: blur(3.5px); pointer-events: none;
-  transition: opacity .16s ease-out, transform .28s var(--fluid-spring), filter .22s ease-out;
+  opacity: 0; transform: translateX(-50%) scale(.93); pointer-events: none;
+  transition: opacity .15s ease-out, transform .28s var(--fluid-spring);
 }
-.view.on { opacity: 1; transform: translateX(-50%) scale(1); filter: blur(0px); pointer-events: auto; transition-delay: .02s; }
-body.fx-minimal .view { filter: none !important; }
+.view.on {
+  opacity: 1; transform: translateX(-50%) scale(1); pointer-events: auto; transition-delay: .02s;
+  animation: viewFocusIn .22s ease-out;
+}
+@keyframes viewFocusIn {
+  from { filter: blur(3.5px); }
+  to { filter: none; }
+}
+body.fx-minimal .view.on { animation: none; }
 .view:not(.on),
 .view:not(.on) *,
 .view:not(.on) *::before,

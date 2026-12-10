@@ -1444,18 +1444,8 @@ function drawGlassGL(t, dt) {
 }
 
 let idleFrames = 0, lastT = 0, lastPaint = 0, lastLyrSyncT = 0;
-const mblurXG = $('#mblur-x-g');
 const barSmooth = new Float32Array(24);
-let prevIslandW = 0, mblurAmt = 0, mblurOn = false;
-function clearMotionBlur() {
-  if (mblurOn) {
-    mblurOn = false;
-    mblurAmt = 0;
-    island.classList.remove('mblur');
-    if (mblurXG) mblurXG.setAttribute('stdDeviation', '0 0');
-  }
-  prevIslandW = 0;
-}
+let prevIslandW = 0;
 function frame(t) {
   const wait = frameBody(t);
   if (wait > 0) setTimeout(() => requestAnimationFrame(frame), wait);
@@ -1480,9 +1470,9 @@ function frameBody(t) {
   const skySettled = Math.abs(targetSkyA - _.skyA) < 0.01;
   island.classList.toggle('sky', _.skyA > 0.4);
   if (Q.paintSeek) Q.paintSeek();
-  if (_.cur === 'media' && playing && t - lastLyrSyncT > 16) { lastLyrSyncT = t; if (Q.syncLyricLine) Q.syncLyricLine(false); }
+  if (_.cur === 'media' && playing && t - lastLyrSyncT > 32) { lastLyrSyncT = t; if (Q.syncLyricLine) Q.syncLyricLine(false); }
   if (st.tucked) {
-    clearMotionBlur();
+    prevIslandW = 0;
     if (!_.tuckSettled) {
       _.tuckSettled = true;
       drawAura(t, 0, false);
@@ -1502,7 +1492,7 @@ function frameBody(t) {
   const batAwake = _.lookNow === 'batman' && (playing || hasTopFx || st.pillDrag || (_.cur !== 'idle' && t < _.glActiveUntil) || morphing);
   const animatedScene = !!(_.aura || (_.skyA > 0.05 && ['aurora', 'nebula', 'reactor', 'ember', 'crystal'].includes(_.lookNow))) && !_.prefersReducedMotion && st.hover;
   if (!playing && _.energy < 0.004 && !hasTopFx && !glAwake && !batAwake && skySettled && !animatedScene && !morphing) {
-    clearMotionBlur();
+    prevIslandW = 0;
     if (!_.idleSettled) {
       _.idleSettled = true;
       drawLook(t, 0, false);
@@ -1517,7 +1507,7 @@ function frameBody(t) {
     return 240;
   }
   if (!playing && _.energy < 0.004 && !hasTopFx && !glAwake && !batAwake && !morphing) {
-    clearMotionBlur();
+    prevIslandW = 0;
     const gap = (_.aura ? 28 : 48) - (t - lastPaint);
     if (gap > 0) return Math.max(4, gap);
   }
@@ -1525,26 +1515,18 @@ function frameBody(t) {
   idleFrames = 0; _.lastTopCleared = false;
   const dt = Math.min(0.05, Math.max(0.004, (t - lastT) / 1000)); lastT = t; lastPaint = t;
 
-  // Real velocity-driven horizontal directional motion blur on fast width morphs & drags
-  if (morphing || st.pillDrag || _.mergePullActive) {
+  // Directional velocity edge streaks on fast width morphs (zero SVG readback)
+  if (morphing && (st.settings?.fxLevel || 'cinema') !== 'minimal' && !_.prefersReducedMotion && !(st.skin === 'batman' && _.cur === 'idle')) {
     const curW = island.getBoundingClientRect().width || pillBox.width || 84;
-    const velX = prevIslandW > 0 ? Math.abs(curW - prevIslandW) / Math.max(0.008, dt) : 0;
+    const velX = prevIslandW > 0 ? (curW - prevIslandW) / Math.max(0.008, dt) : 0;
     prevIslandW = curW;
-    const dragVel = (st.pillDrag || _.mergePullActive) ? _.liveDragMag * 460 : 0;
-    const fxOff = (st.settings?.fxLevel === 'minimal') || _.prefersReducedMotion || (st.skin === 'batman' && _.cur === 'idle' && !st.pillDrag);
-    const targetBlur = fxOff ? 0 : clamp((velX + dragVel) * 0.0044, 0, 3.6);
-    mblurAmt += (targetBlur - mblurAmt) * Math.min(1, dt * 28);
-    if (mblurAmt >= 0.35 && mblurXG) {
-      if (!mblurOn) { mblurOn = true; island.classList.add('mblur'); }
-      mblurXG.setAttribute('stdDeviation', mblurAmt.toFixed(2) + ' 0');
-    } else if (mblurOn) {
-      mblurOn = false;
-      mblurAmt = 0;
-      island.classList.remove('mblur');
-      if (mblurXG) mblurXG.setAttribute('stdDeviation', '0 0');
+    if (Math.abs(velX) > 220 && slipstreams.length < 10) {
+      const sVel = clamp(Math.abs(velX) * 0.025, 6, 18);
+      pushSlipstream(velX >= 0 ? sVel : -sVel, 0, false);
+      pushSlipstream(velX >= 0 ? -sVel : sVel, 0, false);
     }
   } else {
-    clearMotionBlur();
+    prevIslandW = 0;
   }
 
   sampleLevels(t, playing);
@@ -1580,8 +1562,6 @@ function frameBody(t) {
       bg.addColorStop(0.5, '#ffffff');
       bg.addColorStop(1, l1);
       barsG.fillStyle = bg;
-      barsG.shadowColor = l3;
-      barsG.shadowBlur = 6;
     }
     for (let i = 0; i < n; i++) {
       const raw = clamp(levels[1 + i * 4] * 1.55, 0.14, 1);
@@ -1589,9 +1569,9 @@ function frameBody(t) {
       const bh = barSmooth[i] * (h - 4);
       barsG.beginPath(); barsG.roundRect(x0 + i * (bw + gap), (h - bh) / 2, bw, bh, 3); barsG.fill();
     }
-    barsG.shadowBlur = 0;
   }
   if (window.__v11 && window.__v11.onFrame) window.__v11.onFrame(t, dt, { playing, bass: _.bass, energy: _.energy, levels, pillBox });
+  if (st.onSecondary && playing && !st.hover && !hasTopFx && !morphing && !st.pillDrag) return 22;
   return 0;
 }
 
